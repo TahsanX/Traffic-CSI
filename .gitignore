@@ -1,0 +1,38 @@
+# --- secrets: never commit ---
+.env
+.env.*
+!.env.example
+
+# --- dependencies ---
+node_modules/
+.pnp
+.pnp.js
+
+# --- build output ---
+dist/
+build/
+.next/
+out/
+
+# --- prisma generated client ---
+apps/api/src/generated/
+**/generated/prisma/
+
+# --- logs ---
+*.log
+npm-debug.log*
+logs/
+
+# --- editor / os ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- test / coverage ---
+coverage/
+.nyc_output/
+
+# --- misc ---
+*.local
+.turbo/

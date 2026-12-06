@@ -1,0 +1,187 @@
+// Persistence for the Factory Floor Traffic & Bay Interlock System.
+//
+// Supabase is used here purely as managed Postgres: the app talks the Postgres
+// wire protocol directly, because this system needs multi-statement
+// transactions and SELECT ... FOR UPDATE, neither of which PostgREST (and so
+// supabase-js) can express.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+/// A junction. Its geometry lives in `config`, never in the engine: phases,
+/// timings and scoring weights are all per-junction, so Junctions B–D can be
+/// created at runtime with a different layout.
+model Junction {
+  id        String   @id
+  name      String
+  config    Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  state     JunctionState?
+  events    TelemetryEvent[]
+  vehicles  VehicleQueue[]
+  commands  Command[]
+  auditLog  AuditLog[]
+
+  @@map("junctions")
+}
+
+/// The live state of one junction — exactly one row per junction.
+///
+/// `desiredSignals` and `actualSignals` are kept apart on purpose: that split
+/// is Safety Invariant #4. A command moves `desired`; only a controller ACK
+/// moves `actual`.
+model JunctionState {
+  junctionId String   @id @map("junction_id")
+  junction   Junction @relation(fields: [junctionId], references: [id], onDelete: Cascade)
+
+  mode         String  @default("AUTOMATIC")
+  previousMode String? @map("previous_mode")
+
+  phaseState    String  @default("ALL_RED") @map("phase_state")
+  activePhaseId String? @map("active_phase_id")
+  greenSince    DateTime? @map("green_since")
+
+  desiredSignals Json @map("desired_signals")
+  actualSignals  Json @map("actual_signals")
+
+  controllerStatus String @default("UNKNOWN") @map("controller_status")
+
+  /// The command currently in flight. Non-null means the junction is busy and
+  /// will not issue another command — this is what guarantees an in-flight
+  /// clearance sequence is never cancelled. It is also the flag crash
+  /// recovery reads to decide between DEGRADED and AUTOMATIC.
+  pendingCommandId         String?   @map("pending_command_id")
+  pendingCommandDeadlineAt DateTime? @map("pending_command_deadline_at")
+  pendingPhaseState        String?   @map("pending_phase_state")
+  pendingPhaseId           String?   @map("pending_phase_id")
+
+  phaseDeadlineAt DateTime? @map("phase_deadline_at")
+
+  manualPhaseId       String?   @map("manual_phase_id")
+  manualIdleExpiresAt DateTime? @map("manual_idle_expires_at")
+  manualHardExpiresAt DateTime? @map("manual_hard_expires_at")
+  manualPausedIdleMs  Int?      @map("manual_paused_idle_ms")
+  manualPausedHardMs  Int?      @map("manual_paused_hard_ms")
+
+  lastGreenAt   Json @default("{}") @map("last_green_at")
+  lastSeq       Json @default("{}") @map("last_seq")
+  /// CLEARED events seen before their ARRIVED, so an out-of-order pair cannot
+  /// leave a phantom vehicle in the queue.
+  pendingClears Json @default("{}") @map("pending_clears")
+
+  /// Optimistic lock. The in-process actor serialises a single instance;
+  /// this column is the second line of defence if the API is ever scaled out.
+  version   Int      @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("junction_state")
+}
+
+/// Every telemetry event ever received.
+///
+/// `eventId` is the PRIMARY KEY, and that is the real idempotency guarantee:
+/// a duplicate insert fails at the database, which is the only place the rule
+/// can be enforced correctly under concurrency. Redis only short-circuits
+/// duplicates before they get this far.
+model TelemetryEvent {
+  eventId    String   @id @map("event_id")
+  junctionId String   @map("junction_id")
+  junction   Junction @relation(fields: [junctionId], references: [id], onDelete: Cascade)
+
+  type        String
+  direction   String
+  vehicleId   String  @map("vehicle_id")
+  vehicleType String? @map("vehicle_type")
+  sequenceNo  Int?    @map("sequence_no")
+
+  timestamp  DateTime
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  /// APPLIED | DUPLICATE | OUT_OF_ORDER | REJECTED — why the event did or did
+  /// not change the junction state.
+  applyStatus String @default("APPLIED") @map("apply_status")
+  detail      Json?
+
+  @@index([junctionId, receivedAt])
+  @@index([junctionId, direction, sequenceNo])
+  @@map("telemetry_events")
+}
+
+/// Vehicles currently waiting, one row each.
+///
+/// Rows rather than a counter: the scheduler needs the oldest arrival time and
+/// the highest priority in each queue, and removal by identity is what makes
+/// "a queue can never drop below zero" true by construction.
+model VehicleQueue {
+  id         String   @id @default(uuid())
+  junctionId String   @map("junction_id")
+  junction   Junction @relation(fields: [junctionId], references: [id], onDelete: Cascade)
+
+  direction   String
+  vehicleId   String   @map("vehicle_id")
+  vehicleType String   @map("vehicle_type")
+  arrivedAt   DateTime @map("arrived_at")
+  clearedAt   DateTime? @map("cleared_at")
+
+  @@unique([junctionId, vehicleId, arrivedAt])
+  @@index([junctionId, direction, clearedAt])
+  @@map("vehicle_queue")
+}
+
+/// One row per command sent to the controller.
+///
+/// The id is the fencing token: once a command is TIMED_OUT, an ACK quoting it
+/// is refused with 409 and recorded as STALE. Applying a late ACK would write
+/// a false `actual_state` and could, in the worst case, let two phases believe
+/// they hold green.
+model Command {
+  id         String   @id
+  junctionId String   @map("junction_id")
+  junction   Junction @relation(fields: [junctionId], references: [id], onDelete: Cascade)
+
+  type       String
+  phaseState String  @map("phase_state")
+  phaseId    String? @map("phase_id")
+  signals    Json
+  reason     String?
+
+  /// PENDING | ACKED | NACKED | TIMED_OUT | STALE | SUPERSEDED
+  status     String   @default("PENDING")
+  issuedAt   DateTime @default(now()) @map("issued_at")
+  deadlineAt DateTime @map("deadline_at")
+  resolvedAt DateTime? @map("resolved_at")
+
+  @@index([junctionId, issuedAt])
+  @@index([status])
+  @@map("commands")
+}
+
+/// Append-only audit log. There is no update or delete path anywhere in the
+/// codebase: history is evidence, and evidence that can be edited is not
+/// evidence.
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  junctionId String   @map("junction_id")
+  junction   Junction @relation(fields: [junctionId], references: [id], onDelete: Cascade)
+
+  at        DateTime @default(now())
+  eventType String   @map("event_type")
+  direction String?
+  mode      String?
+  fromState String?  @map("from_state")
+  toState   String?  @map("to_state")
+  detail    Json?
+
+  @@index([junctionId, at])
+  @@index([junctionId, eventType])
+  @@index([junctionId, mode])
+  @@map("audit_log")
+}

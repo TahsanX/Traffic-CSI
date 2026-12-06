@@ -1,0 +1,340 @@
+{
+  "info": {
+    "name": "Factory Floor Traffic & Bay Interlock System",
+    "description": "Event-driven junction controller. Requests are ordered as a walkthrough: create and inspect a junction, drive traffic, exercise the controller fault paths, then read the audit log.\n\nSet the `baseUrl` and `junctionId` collection variables first.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000", "type": "string" },
+    { "key": "junctionId", "value": "JUNCTION_A", "type": "string" },
+    { "key": "commandId", "value": "", "type": "string", "description": "Copy from state.pendingCommand.id to ACK it by hand" }
+  ],
+  "item": [
+    {
+      "name": "0. Health",
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{baseUrl}}/api/health", "host": ["{{baseUrl}}"], "path": ["api", "health"] },
+        "description": "Actor queue depths, scheduled timers, controller simulator state and SSE subscriber counts. Useful during the stress test to show that queue depth really does rise and drain."
+      }
+    },
+
+    {
+      "name": "1. Junctions — list",
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{baseUrl}}/api/junctions", "host": ["{{baseUrl}}"], "path": ["api", "junctions"] }
+      }
+    },
+    {
+      "name": "1. Junctions — create (Junction B)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/junctions", "host": ["{{baseUrl}}"], "path": ["api", "junctions"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"JUNCTION_B\",\n  \"name\": \"Junction B — East Wing\",\n  \"config\": {\n    \"phases\": [\n      { \"id\": \"MAIN\", \"directions\": [\"NORTH\", \"SOUTH\"] },\n      { \"id\": \"DOCK\", \"directions\": [\"DOCK_A\"] }\n    ]\n  }\n}"
+        },
+        "description": "Phase geometry is data. Nothing in the engine, API or 3D view assumes a four-way cross — this junction has three approaches and a differently named phase set."
+      }
+    },
+    {
+      "name": "1. Junctions — create (rejected: ambiguous conflict matrix)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/junctions", "host": ["{{baseUrl}}"], "path": ["api", "junctions"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"BAD_JUNCTION\",\n  \"name\": \"Direction in two phases\",\n  \"config\": {\n    \"phases\": [\n      { \"id\": \"A\", \"directions\": [\"NORTH\", \"SOUTH\"] },\n      { \"id\": \"B\", \"directions\": [\"SOUTH\", \"EAST\"] }\n    ]\n  }\n}"
+        },
+        "description": "Expect 422. A direction in two phases would make 'may these be green together?' have two answers, so the conflict matrix would be ambiguous."
+      }
+    },
+    {
+      "name": "1. Junctions — get state",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}"]
+        },
+        "description": "Full snapshot: desiredSignals vs actualSignals, the `diverged` flag, mode, pending command with time remaining, manual lease countdowns, per-phase scores and queues."
+      }
+    },
+
+    {
+      "name": "2. Telemetry — vehicle arrives (TRUCK)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/telemetry/events", "host": ["{{baseUrl}}"], "path": ["api", "telemetry", "events"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"event_id\": \"evt-truck-001\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"type\": \"VEHICLE_ARRIVED\",\n  \"direction\": \"NORTH\",\n  \"vehicle_id\": \"truck-17\",\n  \"vehicle_type\": \"TRUCK\",\n  \"sequence_no\": 1,\n  \"timestamp\": \"2026-12-07T10:00:00.000Z\"\n}"
+        }
+      }
+    },
+    {
+      "name": "2. Telemetry — duplicate event_id",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/telemetry/events", "host": ["{{baseUrl}}"], "path": ["api", "telemetry", "events"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"event_id\": \"evt-truck-001\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"type\": \"VEHICLE_ARRIVED\",\n  \"direction\": \"NORTH\",\n  \"vehicle_id\": \"truck-17\",\n  \"vehicle_type\": \"TRUCK\",\n  \"sequence_no\": 1,\n  \"timestamp\": \"2026-12-07T10:00:00.000Z\"\n}"
+        },
+        "description": "Send immediately after the previous request. Expect 200 with status DUPLICATE and the queue unchanged. 200 rather than 409 because the sender did nothing wrong — retrying is correct behaviour for a device that missed our first response."
+      }
+    },
+    {
+      "name": "2. Telemetry — out-of-order CLEARED before ARRIVED",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/telemetry/events", "host": ["{{baseUrl}}"], "path": ["api", "telemetry", "events"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"event_id\": \"evt-ooo-clear\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"type\": \"VEHICLE_CLEARED\",\n  \"direction\": \"EAST\",\n  \"vehicle_id\": \"ghost-1\",\n  \"sequence_no\": 9,\n  \"timestamp\": \"2026-12-07T10:00:05.000Z\"\n}"
+        },
+        "description": "A clearance for a vehicle we have never seen. A tombstone is recorded. Send the next request to watch the late arrival cancel against it instead of leaking a phantom vehicle."
+      }
+    },
+    {
+      "name": "2. Telemetry — the late ARRIVED that cancels it",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/telemetry/events", "host": ["{{baseUrl}}"], "path": ["api", "telemetry", "events"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"event_id\": \"evt-ooo-arrive\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"type\": \"VEHICLE_ARRIVED\",\n  \"direction\": \"EAST\",\n  \"vehicle_id\": \"ghost-1\",\n  \"vehicle_type\": \"FORKLIFT\",\n  \"sequence_no\": 8,\n  \"timestamp\": \"2026-12-07T10:00:04.000Z\"\n}"
+        },
+        "description": "Expect the EAST queue to stay at its previous size. Audit shows OUT_OF_ORDER_IGNORED."
+      }
+    },
+    {
+      "name": "2. Telemetry — EMERGENCY arrives",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/telemetry/events", "host": ["{{baseUrl}}"], "path": ["api", "telemetry", "events"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"event_id\": \"evt-amb-001\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"type\": \"VEHICLE_ARRIVED\",\n  \"direction\": \"EAST\",\n  \"vehicle_id\": \"ambulance-3\",\n  \"vehicle_type\": \"EMERGENCY\",\n  \"sequence_no\": 10,\n  \"timestamp\": \"2026-12-07T10:00:10.000Z\"\n}"
+        },
+        "description": "Preempts whatever is running, including a manual override, but still walks GREEN -> YELLOW -> ALL_RED -> GREEN. Clear it with vehicle_id ambulance-3 to release the mode."
+      }
+    },
+    {
+      "name": "2. Telemetry — malformed (rejected)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/telemetry/events", "host": ["{{baseUrl}}"], "path": ["api", "telemetry", "events"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"event_id\": \"evt-bad\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"type\": \"VEHICLE_ARRIVED\",\n  \"direction\": \"north\",\n  \"vehicle_id\": \"x\",\n  \"timestamp\": \"not-a-date\"\n}"
+        },
+        "description": "Expect 422 listing every problem: lowercase direction, missing vehicle_type on an arrival, invalid timestamp."
+      }
+    },
+    {
+      "name": "2. Telemetry — batch (5 at once)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/telemetry/events/batch", "host": ["{{baseUrl}}"], "path": ["api", "telemetry", "events", "batch"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"events\": [\n    { \"event_id\": \"b-1\", \"junction_id\": \"{{junctionId}}\", \"type\": \"VEHICLE_ARRIVED\", \"direction\": \"NORTH\", \"vehicle_id\": \"v1\", \"vehicle_type\": \"TRUCK\", \"sequence_no\": 20, \"timestamp\": \"2026-12-07T10:01:00.000Z\" },\n    { \"event_id\": \"b-1\", \"junction_id\": \"{{junctionId}}\", \"type\": \"VEHICLE_ARRIVED\", \"direction\": \"NORTH\", \"vehicle_id\": \"v1\", \"vehicle_type\": \"TRUCK\", \"sequence_no\": 20, \"timestamp\": \"2026-12-07T10:01:00.000Z\" },\n    { \"event_id\": \"b-2\", \"junction_id\": \"{{junctionId}}\", \"type\": \"VEHICLE_ARRIVED\", \"direction\": \"EAST\", \"vehicle_id\": \"v2\", \"vehicle_type\": \"EMERGENCY\", \"sequence_no\": 21, \"timestamp\": \"2026-12-07T10:01:00.100Z\" },\n    { \"event_id\": \"b-3\", \"junction_id\": \"{{junctionId}}\", \"type\": \"VEHICLE_ARRIVED\", \"direction\": \"EAST\", \"vehicle_id\": \"v3\", \"vehicle_type\": \"FORKLIFT\", \"sequence_no\": 22, \"timestamp\": \"2026-12-07T10:01:00.200Z\" },\n    { \"event_id\": \"b-4\", \"junction_id\": \"{{junctionId}}\", \"type\": \"VEHICLE_ARRIVED\", \"direction\": \"SOUTH\", \"vehicle_id\": \"v4\", \"vehicle_type\": \"EMPLOYEE_VEHICLE\", \"sequence_no\": 23, \"timestamp\": \"2026-12-07T10:01:00.300Z\" }\n  ]\n}"
+        },
+        "description": "Dispatched with Promise.all — genuinely concurrent. The response counts applied / duplicates / outOfOrder / rejected. Exactly one copy of b-1 may be APPLIED."
+      }
+    },
+
+    {
+      "name": "3. Commands — manual green",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/commands",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "commands"]
+        },
+        "body": { "mode": "raw", "raw": "{\n  \"type\": \"MANUAL_GREEN_REQUEST\",\n  \"phase_id\": \"NS\"\n}" },
+        "description": "An intent, not a signal state — there is no endpoint in this API that accepts raw signals. Starts a 30s idle / 120s hard lease."
+      }
+    },
+    {
+      "name": "3. Commands — conflicting manual green",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/commands",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "commands"]
+        },
+        "body": { "mode": "raw", "raw": "{\n  \"type\": \"MANUAL_GREEN_REQUEST\",\n  \"phase_id\": \"EW\"\n}" },
+        "description": "Send straight after the previous one. Last-write-wins: the audit shows COMMAND_SUPERSEDED, but any clearance already running is completed rather than cancelled."
+      }
+    },
+    {
+      "name": "3. Commands — return to automatic",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/commands",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "commands"]
+        },
+        "body": { "mode": "raw", "raw": "{\n  \"type\": \"RETURN_TO_AUTOMATIC\"\n}" }
+      }
+    },
+    {
+      "name": "3. Commands — RECOVER from fail-safe",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/commands",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "commands"]
+        },
+        "body": { "mode": "raw", "raw": "{\n  \"type\": \"RECOVER\"\n}" },
+        "description": "The only way out of DEGRADED. Refused with 409 when the junction is not degraded, because recovery is operator-gated by design."
+      }
+    },
+
+    {
+      "name": "4. Controller — go OFFLINE",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/controller/mode", "host": ["{{baseUrl}}"], "path": ["api", "controller", "mode"] },
+        "body": { "mode": "raw", "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"mode\": \"OFFLINE\"\n}" },
+        "description": "The simulator now ignores commands. Trigger a transition (send a vehicle) and the junction times out after ackTimeoutMs and drops to DEGRADED."
+      }
+    },
+    {
+      "name": "4. Controller — late ACK mode",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/controller/mode", "host": ["{{baseUrl}}"], "path": ["api", "controller", "mode"] },
+        "body": { "mode": "raw", "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"mode\": \"DELAYED\"\n}" },
+        "description": "ACKs arrive after the deadline. The junction degrades first, then rejects the ACK with 409 STALE_ACK — the nastiest case, and the one most likely to corrupt state in a naive implementation."
+      }
+    },
+    {
+      "name": "4. Controller — healthy again",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/controller/mode", "host": ["{{baseUrl}}"], "path": ["api", "controller", "mode"] },
+        "body": { "mode": "raw", "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"mode\": \"AUTO_ACK\"\n}" }
+      }
+    },
+    {
+      "name": "4. Controller — manual ACK",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/controller/ack", "host": ["{{baseUrl}}"], "path": ["api", "controller", "ack"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"command_id\": \"{{commandId}}\",\n  \"result\": \"ACK\"\n}"
+        },
+        "description": "Set controller mode to MANUAL first, then copy state.pendingCommand.id into the collection's commandId variable. An id that is not the one in flight returns 409 STALE_ACK."
+      }
+    },
+    {
+      "name": "4. Controller — stale ACK (409)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/controller/ack", "host": ["{{baseUrl}}"], "path": ["api", "controller", "ack"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"command_id\": \"00000000-0000-0000-0000-000000000000\",\n  \"result\": \"ACK\"\n}"
+        },
+        "description": "Expect 409. command_id is a fencing token: a late ACK describes an unknown moment in the past and applying it could write a false actual_state."
+      }
+    },
+
+    {
+      "name": "5. History — all",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/history?limit=50",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "history"],
+          "query": [{ "key": "limit", "value": "50" }]
+        }
+      }
+    },
+    {
+      "name": "5. History — filtered by mode",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/history?mode=EMERGENCY&limit=50",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "history"],
+          "query": [
+            { "key": "mode", "value": "EMERGENCY" },
+            { "key": "limit", "value": "50" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. History — filtered by event type and direction",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/history?event_type=VEHICLE_ARRIVED&direction=NORTH&limit=50",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "history"],
+          "query": [
+            { "key": "event_type", "value": "VEHICLE_ARRIVED" },
+            { "key": "direction", "value": "NORTH" },
+            { "key": "limit", "value": "50" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. History — available event types",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/history/facets",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "history", "facets"]
+        }
+      }
+    },
+
+    {
+      "name": "6. SSE live stream",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "text/event-stream" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/junctions/{{junctionId}}/stream",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "junctions", "{{junctionId}}", "stream"]
+        },
+        "description": "Server-Sent Events. Sends a `snapshot` on connect, then `state` and `audit` events on every engine turn.\n\nEasier from a terminal:\n  curl -N http://localhost:4000/api/junctions/JUNCTION_A/stream"
+      }
+    }
+  ]
+}

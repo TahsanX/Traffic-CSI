@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<title>Architecture Decision Record</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 16mm 16mm; }
+
+  :root{
+    --ink:#14161a;
+    --muted:#5b6472;
+    --line:#d8dde5;
+    --accent:#0f5c4a;
+    --accent-soft:#eaf4f0;
+    --warn:#8a5a00;
+    --warn-soft:#fdf5e4;
+    --reject:#7a2f2f;
+  }
+
+  *{ box-sizing:border-box; }
+
+  body{
+    font-family:'Segoe UI','Nirmala UI','Noto Sans Bengali',sans-serif;
+    color:var(--ink);
+    font-size:10.5pt;
+    line-height:1.62;
+    margin:0;
+  }
+
+  h1{ font-size:21pt; line-height:1.25; margin:0 0 4px; letter-spacing:-.3px; }
+  h2{ font-size:13pt; margin:0 0 2px; letter-spacing:-.2px; }
+  h3{ margin:16px 0 5px; text-transform:uppercase; page-break-after:avoid;
+      letter-spacing:.9px; color:var(--muted); font-weight:600; font-size:8.5pt; }
+
+  tr, li{ page-break-inside:avoid; }
+
+  p{ margin:0 0 8px; }
+  ul{ margin:0 0 8px; padding-left:17px; }
+  li{ margin-bottom:4px; }
+
+  code{ font-family:'Cascadia Mono','Consolas',monospace; font-size:9pt;
+        background:#f1f3f6; padding:1px 4px; border-radius:3px; }
+
+  /* ---------- cover ---------- */
+  .cover{ border-bottom:2.5px solid var(--accent); padding-bottom:16px; margin-bottom:20px; }
+  .eyebrow{ font-size:8.5pt; letter-spacing:2px; text-transform:uppercase;
+            color:var(--accent); font-weight:600; margin-bottom:10px; }
+  .sub{ color:var(--muted); font-size:10pt; margin-top:6px; }
+  .meta{ margin-top:14px; font-size:9pt; color:var(--muted); }
+  .meta b{ color:var(--ink); font-weight:600; }
+
+  .intro{ background:#f7f9fb; border-left:3px solid var(--accent);
+          padding:12px 15px; margin-bottom:22px; font-size:10pt; }
+
+  /* ---------- toc ---------- */
+  .toc{ margin-bottom:6px; }
+  .toc-row{ display:flex; gap:10px; padding:4px 0; border-bottom:1px dotted var(--line); font-size:9.5pt; }
+  .toc-n{ color:var(--accent); font-weight:600; min-width:20px; }
+  .toc-t{ flex:1; }
+  .toc-g{ color:var(--muted); font-size:8.5pt; }
+
+  /* ---------- decision card ---------- */
+  .d{ margin-bottom:26px; }
+  .d-head{ display:flex; gap:11px; align-items:baseline;
+           border-bottom:1px solid var(--line); padding-bottom:7px; margin-bottom:11px;
+           page-break-after:avoid; page-break-inside:avoid; }
+  .d-num{ font-size:9pt; font-weight:700; color:#fff; background:var(--accent);
+          width:21px; height:21px; border-radius:4px; display:flex;
+          align-items:center; justify-content:center; flex:0 0 auto; }
+  .d-tag{ font-size:7.5pt; letter-spacing:1px; text-transform:uppercase;
+          color:var(--muted); border:1px solid var(--line); padding:1px 6px;
+          border-radius:3px; white-space:nowrap; }
+
+  .chosen{ background:var(--accent-soft); border:1px solid #cfe5dd;
+           border-radius:5px; padding:9px 13px; margin-bottom:11px;
+           page-break-inside:avoid; page-break-after:avoid; }
+  .chosen .lbl{ font-size:7.5pt; letter-spacing:1.2px; text-transform:uppercase;
+                color:var(--accent); font-weight:700; display:block; margin-bottom:2px; }
+  .chosen .val{ font-weight:600; font-size:10.5pt; }
+
+  table{ width:100%; border-collapse:collapse; font-size:9.5pt; margin:4px 0 10px; }
+  th{ text-align:left; font-size:8pt; letter-spacing:.7px; text-transform:uppercase;
+      color:var(--muted); font-weight:600; border-bottom:1.5px solid var(--line);
+      padding:5px 9px 5px 0; }
+  td{ padding:6px 9px 6px 0; border-bottom:1px solid #eef1f5; vertical-align:top; }
+  td:first-child{ width:30%; font-weight:600; color:var(--reject); }
+  tr:last-child td{ border-bottom:none; }
+
+  .tradeoff{ background:var(--warn-soft); border-left:3px solid #d9a441;
+             padding:8px 12px; font-size:9.5pt; margin-bottom:10px;
+             page-break-inside:avoid; }
+  .tradeoff b{ color:var(--warn); }
+
+  .sound{ border:1px dashed #bcc6d2; border-radius:5px; padding:8px 12px;
+          font-size:9.5pt; background:#fbfcfd; page-break-inside:avoid; }
+  .sound .lbl{ font-size:7.5pt; letter-spacing:1.2px; text-transform:uppercase;
+               color:var(--muted); font-weight:700; display:block; margin-bottom:3px; }
+  .sound i{ color:#2a3340; }
+
+  .pb{ page-break-before:always; }
+
+  .footer{ margin-top:26px; padding-top:12px; border-top:1px solid var(--line);
+           font-size:8.5pt; color:var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="eyebrow">Architecture Decision Record</div>
+  <h1>Factory Floor Traffic &amp; Bay Interlock System</h1>
+  <div class="sub">আটটি মূল সিদ্ধান্ত — কারণ, বিকল্প এবং trade-off</div>
+  <div class="meta">
+    <b>Author:</b> Tahsan Zahid &nbsp;·&nbsp;
+    <b>Assessment:</b> CSI Smart Tech — Backend Developer Intern (V3) &nbsp;·&nbsp;
+    <b>Date:</b> 6 December 2026
+  </div>
+</div>
+
+<div class="intro">
+  এই document-এ প্রজেক্টের আটটি architectural সিদ্ধান্ত ধরে ধরে ব্যাখ্যা করা হয়েছে। প্রতিটির জন্য আছে —
+  কী বেছে নিয়েছি, কেন, কোন বিকল্পগুলো বিবেচনা করে বাদ দিয়েছি, এবং কোন trade-off মেনে নিয়েছি।
+  প্রতিটি সিদ্ধান্তের শেষে একটি <b>Interview soundbite</b> আছে — system architect-এর প্রশ্নের
+  সংক্ষিপ্ত, সরাসরি উত্তর হিসেবে ব্যবহারযোগ্য।
+  <br><br>
+  সিদ্ধান্তগুলোকে দুই ভাগে রাখা হয়েছে: <b>Part A — Domain &amp; Safety Policy</b> (১–৪), যেগুলো
+  assessment spec ইচ্ছাকৃতভাবে খোলা রেখেছে; এবং <b>Part B — Technology &amp; Infrastructure</b> (৫–৮),
+  যেগুলো ৫–৬ ঘণ্টার সময়সীমার মধ্যে engineering trade-off।
+</div>
+
+<h3>Contents</h3>
+<div class="toc">
+  <div class="toc-row"><span class="toc-n">01</span><span class="toc-t">Emergency বনাম Manual override — কে জেতে</span><span class="toc-g">Domain</span></div>
+  <div class="toc-row"><span class="toc-n">02</span><span class="toc-t">Manual override কখন expire করবে</span><span class="toc-g">Domain</span></div>
+  <div class="toc-row"><span class="toc-n">03</span><span class="toc-t">Timeout-এর পরে আসা ACK (stale ACK) handling</span><span class="toc-g">Domain</span></div>
+  <div class="toc-row"><span class="toc-n">04</span><span class="toc-t">DEGRADED / FAIL_SAFE আচরণ ও recovery</span><span class="toc-g">Domain</span></div>
+  <div class="toc-row"><span class="toc-n">05</span><span class="toc-t">Database access layer — Prisma</span><span class="toc-g">Infra</span></div>
+  <div class="toc-row"><span class="toc-n">06</span><span class="toc-t">Real-time transport — SSE</span><span class="toc-g">Infra</span></div>
+  <div class="toc-row"><span class="toc-n">07</span><span class="toc-t">Redis deployment ও fallback কৌশল</span><span class="toc-g">Infra</span></div>
+  <div class="toc-row"><span class="toc-n">08</span><span class="toc-t">Three.js visualization-এর পরিধি</span><span class="toc-g">Scope</span></div>
+</div>
+
+<!-- ======================= PART A ======================= -->
+<div class="pb"></div>
+<h2 style="color:var(--accent);border-bottom:2px solid var(--accent);padding-bottom:5px;margin-bottom:18px;">
+  Part A — Domain &amp; Safety Policy
+</h2>
+
+<!-- D1 -->
+<div class="d">
+  <div class="d-head">
+    <span class="d-num">1</span>
+    <h2>Emergency বনাম Manual override — কে জেতে</h2>
+    <span class="d-tag">Safety</span>
+  </div>
+
+  <div class="chosen">
+    <span class="lbl">সিদ্ধান্ত</span>
+    <span class="val">Emergency সবসময় জেতে; clear হলে আগের mode-এ ফেরে</span>
+  </div>
+
+  <p>Emergency vehicle এলে system <code>previous_mode</code> সংরক্ষণ করে <code>mode = EMERGENCY</code>-তে যায়।
+  Emergency clear হলে যে mode-এ ছিল (MANUAL বা AUTOMATIC) সেখানেই ফিরে যায়। Manual override-এর
+  countdown timer emergency চলাকালীন pause থাকে।</p>
+
+  <h3>কেন</h3>
+  <ul>
+    <li><b>Safety hierarchy স্পষ্ট রাখা।</b> জীবনরক্ষার অগ্রাধিকার operator-এর সুবিধার উপরে — এটা
+      বাস্তব traffic preemption system (যেমন Opticom, MUTCD-ভিত্তিক controller) যেভাবে কাজ করে।</li>
+    <li><b>Operator unreachable হতে পারেন।</b> Manual mode-এ junction রেখে operator যদি সরে যান বা
+      distracted থাকেন, তাহলে ambulance-কে আটকে থাকতে হবে। System-কে মানুষের উপস্থিতির উপর নির্ভর
+      করানো যাবে না।</li>
+    <li><b>"আগের mode-এ ফেরা" operator-এর কাজ নষ্ট করে না।</b> Operator ইচ্ছাকৃতভাবেই manual নিয়েছিলেন
+      (হয়তো maintenance বা একটা oversize load-এর জন্য)। Emergency সেই উদ্দেশ্য বাতিল করে না, শুধু
+      সাময়িকভাবে স্থগিত করে।</li>
+    <li><b>Timer pause করা জরুরি।</b> না করলে ৪০ সেকেন্ডের emergency চলাকালীন manual override নিজে নিজে
+      expire হয়ে যেত — operator-এর কাছে মনে হতো system তার command "হারিয়ে ফেলেছে"।</li>
+  </ul>
+
+  <h3>যে বিকল্পগুলো বিবেচনা করেছি</h3>
+  <table>
+    <tr><th>বিকল্প</th><th>কেন বাদ দিয়েছি</th></tr>
+    <tr>
+      <td>Emergency জেতে, তারপর AUTOMATIC-এ যায়</td>
+      <td>Implement করা সহজতম, কিন্তু operator-এর ইচ্ছাকৃত সিদ্ধান্ত নীরবে মুছে যায়। Operator আবার
+        manual নেওয়ার আগে junction স্বয়ংক্রিয়ভাবে অন্য direction খুলে দিতে পারে — যে পরিস্থিতি
+        এড়াতেই তিনি manual নিয়েছিলেন।</td>
+    </tr>
+    <tr>
+      <td>Operator confirm করলে তবেই emergency</td>
+      <td>নিরাপত্তার দিক থেকে অগ্রহণযোগ্য। Human-in-the-loop latency (কয়েক সেকেন্ড থেকে অসীম) একটা
+        life-safety path-এ বসানো যায় না। Operator console নিজেই down থাকতে পারে।</td>
+    </tr>
+    <tr>
+      <td>Manual জেতে (operator সর্বোচ্চ কর্তৃত্ব)</td>
+      <td>SCADA/industrial control-এ কিছু ক্ষেত্রে এটা হয়, কিন্তু সেখানে operator certified এবং
+        physically present থাকেন। এই system-এ সেই নিশ্চয়তা নেই, এবং spec-এ EMERGENCY-কেই সর্বোচ্চ
+        vehicle priority দেওয়া হয়েছে — যা intent স্পষ্ট করে।</td>
+    </tr>
+  </table>
+
+  <div class="tradeoff">
+    <b>যে trade-off মেনে নিয়েছি:</b> একজন operator ইচ্ছাকৃতভাবে manual mode নিয়েছিলেন এমন একটা
+    বাস্তব কারণে (ধরা যাক একটা crane load corridor-এ ঝুলছে), আর emergency preemption সেটা override
+    করে cross traffic ছেড়ে দিল। এই ঝুঁকি কমানোর জন্য একটা <code>BLOCKED</code> flag রাখা যেত, যা
+    emergency-কেও আটকাতো। পরিধি সীমিত রাখতে সেটা করিনি, কিন্তু README-র "Next Steps"-এ এটা
+    রাখা হয়েছে।
+  </div>
+
+  <div class="sound">
+    <span class="lbl">Interview soundbite</span>
+    <i>"Emergency preemption is unconditional — it outranks manual because manual depends on an
+    operator being present and attentive, and that is not a guarantee I can build a life-safety
+    path on. But preemption suspends the operator's intent rather than discarding it: I store
+    <code>previous_mode</code> and restore it on clear, with the override timer paused during the
+    emergency so the operator does not silently lose control."</i>
+  </div>
+</div>
+
+<!-- D2 -->
+<div class="d">
+  <div class="d-head">
+    <span class="d-num">2</span>
+    <h2>Manual override কখন expire করবে</h2>
+    <span class="d-tag">Liveness</span>
+  </div>
+
+  <div class="chosen">
+    <span class="lbl">সিদ্ধান্ত</span>
+    <span class="val">Idle timeout 30s + hard cap 120s — যেটা আগে আসে</span>
+  </div>
+
+  <p>শেষ manual command-এর পর ৩০ সেকেন্ড কিছু না এলে system নিজে থেকে <code>RETURN_TO_AUTOMATIC</code>
+  করে। এর পাশাপাশি manual mode শুরু হওয়ার ১২০ সেকেন্ড পর নিঃশর্তভাবে auto-এ ফেরে, operator সক্রিয়
+  থাকুক বা না থাকুক।</p>
+
+  <h3>কেন দুই স্তর</h3>
+  <ul>
+    <li><b>Idle timeout দুর্ঘটনাজনিত পরিত্যাগ ধরে।</b> Operator browser tab বন্ধ করে চলে গেলে
+      junction চিরকাল একটা স্থির GREEN-এ আটকে থাকবে না — cross direction starve করবে না।</li>
+    <li><b>Hard cap ইচ্ছাকৃত দখল ঠেকায়।</b> শুধু idle timeout থাকলে একজন operator (বা একটা বাগি
+      script) প্রতি ২৯ সেকেন্ডে একটা command পাঠিয়ে অনির্দিষ্টকাল junction দখলে রাখতে পারত। এটা
+      একটা <i>liveness</i> লঙ্ঘন — safety invariant না ভেঙেও system অকার্যকর হয়ে যায়।</li>
+    <li><b>Starvation protection-এর সাথে সঙ্গতিপূর্ণ।</b> Scheduler-এ ৬০ সেকেন্ডে starvation term
+      quadratic হয়ে যায়। Manual mode সেই সুরক্ষা bypass করে, তাই manual-এরও নিজস্ব সীমা থাকা
+      যৌক্তিক। ১২০s = starvation threshold-এর দ্বিগুণ, এটা ইচ্ছাকৃত।</li>
+    <li><b>Expiry নীরব নয়।</b> দুটো expiry-ই audit log-এ আলাদা event হিসেবে যায়
+      (<code>MANUAL_IDLE_EXPIRED</code> / <code>MANUAL_HARD_EXPIRED</code>) এবং SSE দিয়ে UI-তে
+      banner হিসেবে দেখায়, যাতে operator বুঝতে পারেন কেন control ফিরে গেল।</li>
+  </ul>
+
+  <h3>যে বিকল্পগুলো বিবেচনা করেছি</h3>
+  <table>
+    <tr><th>বিকল্প</th><th>কেন বাদ দিয়েছি</th></tr>
+    <tr>
+      <td>শুধু idle timeout (30s)</td>
+      <td>Indefinite-hold সমস্যা থেকে যায়। একটা retry loop বা অস্থির UI প্রতি কয়েক সেকেন্ডে command
+        পাঠালে junction স্থায়ীভাবে manual-এ আটকে যাবে এবং কেউ টেরও পাবে না।</td>
+    </tr>
+    <tr>
+      <td>শুধু fixed TTL (60s)</td>
+      <td>সক্রিয়ভাবে কাজ করতে থাকা operator-এর হাত থেকে মাঝপথে control কেড়ে নেয়। একটা দীর্ঘ
+        unloading operation চলাকালীন operator-কে বারবার manual mode পুনরায় নিতে হতো — খারাপ UX এবং
+        প্রতিবার একটা extra transition মানে extra ঝুঁকি।</td>
+    </tr>
+    <tr>
+      <td>কোনো expiry নেই, শুধু explicit RETURN_TO_AUTOMATIC</td>
+      <td>সবচেয়ে "সৎ" মনে হলেও একক ব্যর্থতার বিন্দু তৈরি করে: operator ভুলে গেলে বা তার session
+        মারা গেলে junction স্থায়ীভাবে অকার্যকর। Distributed system-এ কোনো lease timeout ছাড়া
+        রাখা উচিত নয় — এটা মূলত একটা lease।</td>
+    </tr>
+  </table>
+
+  <div class="tradeoff">
+    <b>যে trade-off মেনে নিয়েছি:</b> ৩০s/১২০s সংখ্যা দুটো আমার বেছে নেওয়া, মাঠপর্যায়ের data থেকে
+    আসা নয়। তাই দুটোই junction-এর <code>config</code> JSONB-তে রাখা হয়েছে, কোডে hardcode করা হয়নি —
+    প্রতিটি junction আলাদা মান পেতে পারে এবং deploy ছাড়াই tune করা যায়।
+  </div>
+
+  <div class="sound">
+    <span class="lbl">Interview soundbite</span>
+    <i>"I treat a manual override as a lease, not a mode. A single idle timeout only protects
+    against an operator walking away; it does not protect against an operator — or a retrying
+    client — holding the junction indefinitely. So there are two bounds: 30s of inactivity, and a
+    120s absolute cap at twice the starvation threshold. Both are per-junction config, not
+    constants, and both emit distinct audit events so the handback is never silent."</i>
+  </div>
+</div>
+
+<!-- D3 -->
+<div class="d">
+  <div class="d-head">
+    <span class="d-num">3</span>
+    <h2>Timeout-এর পরে আসা ACK (stale ACK) handling</h2>
+    <span class="d-tag">Consistency</span>
+  </div>
+
+  <div class="chosen">
+    <span class="lbl">সিদ্ধান্ত</span>
+    <span class="val">409 দিয়ে reject + audit log; system DEGRADED-এ থাকে</span>
+  </div>
+
+  <p>প্রতিটি command-এর একটা <code>command_id</code> এবং <code>deadline_at</code> থাকে। Deadline পেরোলে
+  command <code>TIMED_OUT</code> হিসেবে mark হয় এবং system DEGRADED-এ যায়। এর পরে ওই
+  <code>command_id</code>-এর জন্য ACK এলে HTTP <code>409 Conflict</code> ফেরে এবং audit log-এ
+  <code>STALE_ACK_REJECTED</code> লেখা হয়। Mode DEGRADED-এই থাকে।</p>
+
+  <h3>কেন</h3>
+  <ul>
+    <li><b>একটা দেরিতে আসা ACK শুধু অতীত সম্পর্কে তথ্য, বর্তমান সম্পর্কে নয়।</b> Controller বলছে
+      "আমি command পেয়েছিলাম" — কিন্তু সে কথা <i>কখন</i> সত্য ছিল তা জানা নেই। ইতিমধ্যে system
+      fail-safe নিয়েছে এবং signal হয়তো ALL_RED-এ নামিয়ে দিয়েছে। পুরোনো ACK দিয়ে
+      <code>actual_state = GREEN</code> লিখে দিলে desired আর actual-এর মধ্যে মিথ্যা মিল তৈরি হয়।</li>
+    <li><b>এটাই সবচেয়ে বিপজ্জনক bug-এর জায়গা।</b> Stale ACK accept করলে তাত্ত্বিকভাবে দুই দিকে GREEN
+      হয়ে যেতে পারে: এক দিক পুরোনো ACK-এর ভিত্তিতে GREEN "ধরে" নিল, অন্য দিক নতুন করে GREEN পেল।
+      Safety invariant #1 সরাসরি লঙ্ঘিত হয়।</li>
+    <li><b>Command_id দিয়ে idempotency দুই দিকেই কাজ করে।</b> একই <code>command_id</code>-এর জন্য
+      দ্বিতীয় ACK এলেও নিরাপদে চেনা যায় (duplicate), আর expired হলেও চেনা যায় (stale)। একই
+      mechanism দুটো সমস্যা সামলায়।</li>
+    <li><b>DEGRADED থেকে বেরোনোর একমাত্র পথ explicit resync।</b> Controller-এর সাথে state মিলছে না
+      এটা একটা পরিচিত unknown। সেটা থেকে অনুমানের ভিত্তিতে বেরোনোর চেয়ে operator-এর যাচাই করে
+      বের করা নিরাপদ।</li>
+  </ul>
+
+  <h3>যে বিকল্পগুলো বিবেচনা করেছি</h3>
+  <table>
+    <tr><th>বিকল্প</th><th>কেন বাদ দিয়েছি</th></tr>
+    <tr>
+      <td>Accept করে DEGRADED থেকে বেরিয়ে আসা</td>
+      <td>উপরের conflicting-green scenario তৈরি করে। এছাড়া এটা DEGRADED-কে অর্থহীন করে দেয় — যদি
+        একটা দেরিতে আসা packet system-কে স্বাভাবিক করে দিতে পারে, তাহলে fail-safe আসলে
+        fail-safe নয়।</td>
+    </tr>
+    <tr>
+      <td>Grace window (timeout + 2s পর্যন্ত accept)</td>
+      <td>শুনতে যুক্তিসঙ্গত, কিন্তু সমস্যাটা সরায় না — শুধু সীমানা সরিয়ে দেয়। এখন
+        <code>timeout + 2.001s</code>-এ ঠিক একই race থাকে, এবং আরেকটা timing edge case test করতে হয়।
+        একটা স্পষ্ট সীমানা দুটো ঝাপসা সীমানার চেয়ে ভালো।</td>
+    </tr>
+    <tr>
+      <td>ACK-এর সাথে controller-এর reported state মিলিয়ে সিদ্ধান্ত</td>
+      <td>সঠিক দিক, এবং বড় system-এ এটাই করা হয় (periodic full-state reconciliation)। কিন্তু এর
+        জন্য controller-কে তার সম্পূর্ণ বর্তমান state পাঠাতে হবে, যা spec-এর simple ACK/NACK
+        model-এর বাইরে। README-র "Next Steps"-এ রেখেছি।</td>
+    </tr>
+  </table>
+
+  <div class="tradeoff">
+    <b>যে trade-off মেনে নিয়েছি:</b> সাময়িক network jitter-এর কারণে একটা পুরোপুরি সুস্থ controller-ও
+    system-কে DEGRADED-এ ফেলে দিতে পারে, এবং সেখান থেকে বেরোতে মানুষের হস্তক্ষেপ লাগবে।
+    Availability-র তুলনায় safety-কে এগিয়ে রাখা হয়েছে — একটা factory corridor-এ এটাই সঠিক দিক,
+    কারণ ALL_RED-এ কয়েক মিনিট অপেক্ষা করার খরচ একটা সংঘর্ষের খরচের তুলনায় নগণ্য।
+  </div>
+
+  <div class="sound">
+    <span class="lbl">Interview soundbite</span>
+    <i>"A late ACK tells me something was true at an unknown point in the past, not what is true
+    now. Applying it would write a false <code>actual_state</code> and could produce conflicting
+    greens — the one invariant I am not allowed to break. So the command id is the fencing token:
+    once it times out it is dead, and any ACK against it returns 409 and is recorded as
+    <code>STALE_ACK_REJECTED</code>. I chose a crisp boundary over a grace window because a grace
+    window relocates the race rather than removing it."</i>
+  </div>
+</div>
+
+<!-- D4 -->
+<div class="d">
+  <div class="d-head">
+    <span class="d-num">4</span>
+    <h2>DEGRADED / FAIL_SAFE আচরণ ও recovery</h2>
+    <span class="d-tag">Fault tolerance</span>
+  </div>
+
+  <div class="chosen">
+    <span class="lbl">সিদ্ধান্ত</span>
+    <span class="val">ALL_RED lock; শুধু operator-এর explicit RECOVER command বের করতে পারে</span>
+  </div>
+
+  <p>DEGRADED-এ সব direction ALL_RED হয়ে যায় এবং নতুন GREEN দেওয়া সম্পূর্ণ বন্ধ। Telemetry ingestion
+  চলতে থাকে (queue জমা হয়, data হারায় না), কিন্তু scheduler কোনো phase transition তৈরি করে না।
+  শুধু <code>POST /api/junctions/:id/commands</code>-এ <code>RECOVER</code> পাঠালে ALL_RED থেকে
+  AUTOMATIC-এ ফেরে।</p>
+
+  <h3>কেন</h3>
+  <ul>
+    <li><b>ALL_RED হলো একমাত্র সর্বজনীন নিরাপদ অবস্থা।</b> যেকোনো অজানা পরিস্থিতিতে সব দিক বন্ধ
+      করে দেওয়া সবচেয়ে কম অনুমান করে — এটা fail-safe design-এর মূল নীতি।</li>
+    <li><b>DEGRADED মানে system নিজের sensor-কে বিশ্বাস করতে পারছে না।</b> যদি controller সম্পর্কে
+      আমার তথ্য ভুল হয়ে থাকে, তাহলে সেই একই ভুল তথ্য দিয়ে "এখন সব ঠিক আছে" সিদ্ধান্ত নেওয়াটা
+      circular। মানুষকে লুপে আনা এখানে যৌক্তিক — কারণ মানুষ physically গিয়ে দেখতে পারেন।</li>
+    <li><b>Telemetry বন্ধ না করা ইচ্ছাকৃত।</b> Recovery-র পর scheduler-এর কাছে সঠিক queue picture
+      থাকা দরকার। Ingestion বন্ধ করলে recovery-র ঠিক পরেই system অন্ধ অবস্থায় সিদ্ধান্ত নিত।
+      এটাও একটা স্পষ্ট separation দেখায়: data plane চালু, control plane বন্ধ।</li>
+    <li><b>Demo করা এবং প্রমাণ করা সহজ।</b> Evaluator controller-কে OFFLINE করে, timeout দেখে,
+      ALL_RED দেখে, RECOVER চাপে, এবং স্বাভাবিক অবস্থা ফিরে আসতে দেখে — পুরো fault-tolerance
+      গল্পটা ১৫ সেকেন্ডে চোখে দেখা যায়।</li>
+  </ul>
+
+  <h3>যে বিকল্পগুলো বিবেচনা করেছি</h3>
+  <table>
+    <tr><th>বিকল্প</th><th>কেন বাদ দিয়েছি</th></tr>
+    <tr>
+      <td>ALL_RED + health ping দিয়ে auto-recover</td>
+      <td>প্রযুক্তিগতভাবে উন্নত, কিন্তু flapping ঝুঁকি তৈরি করে: অস্থির controller বারবার
+        DEGRADED ↔ AUTOMATIC-এ যাওয়া-আসা করবে, প্রতিবার একটা transition sequence চালিয়ে।
+        এর জন্য hysteresis / exponential backoff লাগত — ৬ ঘণ্টার বাজেটে সেটা domain engine-এর
+        core থেকে সময় কেড়ে নিত।</td>
+    </tr>
+    <tr>
+      <td>Flashing RED + auto-recover</td>
+      <td>বাস্তব traffic system-এ এটাই standard (flashing red = all-way stop) এবং Three.js-এ দেখতে
+        ভালো লাগত। কিন্তু auto-recover-এর একই flapping সমস্যা থাকে, আর flashing অংশটা নিছক
+        presentation — state machine-এ নতুন কিছু যোগ করে না, শুধু আরেকটা timer যোগ করে।</td>
+    </tr>
+    <tr>
+      <td>DEGRADED-এ শেষ জানা GREEN ধরে রাখা</td>
+      <td>Throughput-এর দিক থেকে আকর্ষণীয়, কিন্তু সরাসরি বিপজ্জনক। Controller-এর সাথে যোগাযোগ
+        নেই মানে ওই GREEN আসলেই GREEN আছে কি না তা জানা নেই — এবং সেটা ধরে রাখলে cross direction
+        কখনো নিরাপদে খোলা যাবে না।</td>
+    </tr>
+  </table>
+
+  <div class="tradeoff">
+    <b>যে trade-off মেনে নিয়েছি:</b> এটা availability-র বিনিময়ে safety কেনা। একটা ক্ষণস্থায়ী
+    সমস্যার পরেও junction মানুষের হস্তক্ষেপ ছাড়া নিজে থেকে সেরে উঠবে না, অর্থাৎ MTTR মানুষের
+    প্রতিক্রিয়ার সময়ের উপর নির্ভরশীল। Production-এ এর পরের ধাপ হতো consecutive-success দিয়ে
+    hysteresis-যুক্ত auto-recovery, সাথে একটা circuit breaker।
+  </div>
+
+  <div class="sound">
+    <span class="lbl">Interview soundbite</span>
+    <i>"DEGRADED means I no longer trust my own view of the controller, so recovering on the basis
+    of that same view would be circular — that is why recovery is operator-gated. ALL_RED is the
+    state that assumes the least. I deliberately keep telemetry ingestion running while the
+    control plane is frozen, so the scheduler has an accurate queue picture the moment it comes
+    back. The honest cost is that MTTR now depends on a human; the production next step is
+    hysteresis-based auto-recovery behind a circuit breaker."</i>
+  </div>
+</div>
+
+<!-- ======================= PART B ======================= -->
+<div class="pb"></div>
+<h2 style="color:var(--accent);border-bottom:2px solid var(--accent);padding-bottom:5px;margin-bottom:18px;">
+  Part B — Technology &amp; Infrastructure
+</h2>
+
+<!-- D5 -->
+<div class="d">
+  <div class="d-head">
+    <span class="d-num">5</span>
+    <h2>Database access layer — Prisma</h2>
+    <span class="d-tag">Persistence</span>
+  </div>
+
+  <div class="chosen">
+    <span class="lbl">সিদ্ধান্ত</span>
+    <span class="val">Prisma + Supabase Postgres connection string</span>
+  </div>
+
+  <p>Supabase-কে শুধু একটা managed Postgres হিসেবে ব্যবহার করছি, তার SDK হিসেবে নয়। Express থেকে
+  Prisma সরাসরি Postgres wire protocol-এ যায়।</p>
+
+  <h3>কেন</h3>
+  <ul>
+    <li><b>প্রকৃত transaction দরকার।</b> একটা telemetry event প্রক্রিয়া করতে একই সাথে
+      <code>telemetry_events</code> insert, <code>vehicle_queue</code> update, <code>junction_state</code>
+      update এবং <code>audit_log</code> append করতে হয়। এগুলোর যেকোনো একটা আলাদাভাবে succeed করলে
+      state অসংগত হয়ে যাবে। Prisma-র <code>$transaction</code> এটা atomically দেয়।</li>
+    <li><b>Row-level locking দরকার।</b> Multi-instance deploy-এ per-junction actor একা যথেষ্ট নয়
+      (actor কেবল একটা process-এর ভেতরে serialize করে)। <code>SELECT ... FOR UPDATE</code> দ্বিতীয়
+      স্তরের সুরক্ষা দেয়, এবং Prisma-র <code>$queryRaw</code> দিয়ে সেটা সরাসরি লেখা যায়।</li>
+    <li><b>Migration history নিজেই documentation।</b> <code>prisma migrate</code> schema-র
+      বিবর্তন version-controlled রাখে — evaluator repo দেখেই schema বুঝতে পারবেন, কোনো dashboard
+      খুলতে হবে না।</li>
+    <li><b>Generated type MVC-র Model layer পরিষ্কার রাখে।</b> Repository function-গুলো typed object
+      ফেরত দেয়, তাই service layer-এ কোনো raw row shape ছড়ায় না।</li>
+    <li><b>Vendor lock-in কম।</b> Supabase-এর বদলে Neon, RDS বা local Postgres-এ যেতে হলে শুধু
+      connection string বদলালেই হবে — কোডে একটা লাইনও না।</li>
+  </ul>
+
+  <h3>যে বিকল্পগুলো বিবেচনা করেছি</h3>
+  <table>
+    <tr><th>বিকল্প</th><th>কেন বাদ দিয়েছি</th></tr>
+    <tr>
+      <td>supabase-js client</td>
+      <td>এটাই সবচেয়ে বড় mismatch ছিল। supabase-js PostgREST-এর উপর HTTP দিয়ে চলে, যেখানে
+        multi-statement transaction বা <code>FOR UPDATE</code> row lock করা যায় না। এই project-এর
+        কেন্দ্রীয় দাবিই concurrency — এমন একটা layer নেওয়া যেত না যা সেটা প্রকাশ করে না।</td>
+    </tr>
+    <tr>
+      <td>Drizzle ORM</td>
+      <td>বাস্তবসম্মত বিকল্প ছিল: হালকা, SQL-এর কাছাকাছি, codegen step নেই, এবং transaction ও
+        lock দুটোই সমর্থন করে। Prisma বেছেছি কারণ migration workflow আর Studio (visual DB browser)
+        ৬ ঘণ্টার সময়সীমায় debug করার গতি বাড়ায়। এটা পছন্দের বিষয়, সঠিক-ভুলের নয়।</td>
+    </tr>
+    <tr>
+      <td>Raw <code>pg</code> driver</td>
+      <td>সর্বোচ্চ নিয়ন্ত্রণ এবং শূন্য abstraction overhead, কিন্তু schema migration আর type
+        safety হাতে লিখতে হতো। সীমিত সময়ে সেই সময়টা domain engine-এ দেওয়া বেশি মূল্যবান।</td>
+    </tr>
+  </table>
+
+  <div class="tradeoff">
+    <b>যে trade-off মেনে নিয়েছি:</b> Prisma-র query engine একটা extra binary এবং cold start একটু
+    ধীর, আর জটিল lock query-র জন্য <code>$queryRaw</code>-এ নামতে হয় (সেখানে type safety হারায়)।
+    গ্রহণযোগ্য, কারণ সেই raw query মাত্র এক-দুই জায়গায় এবং সেগুলো repository layer-এ আবদ্ধ।
+  </div>
+
+  <div class="sound">
+    <span class="lbl">Interview soundbite</span>
+    <i>"I used Supabase as managed Postgres, not as a BaaS. The deciding factor was that this
+    system's core requirement is concurrency control, and supabase-js runs over PostgREST, which
+    cannot express a multi-statement transaction or <code>SELECT ... FOR UPDATE</code>. Prisma
+    gives me both, plus a version-controlled migration history. Drizzle would have been an equally
+    defensible choice; I picked Prisma for migration tooling and debugging speed under a six-hour
+    budget."</i>
+  </div>
+</div>
+
+<!-- D6 -->
+<div class="d">
+  <div class="d-head">
+    <span class="d-num">6</span>
+    <h2>Real-time transport — SSE</h2>
+    <span class="d-tag">Transport</span>
+  </div>
+
+  <div class="chosen">
+    <span class="lbl">সিদ্ধান্ত</span>
+    <span class="val">Server-Sent Events (<code>GET /api/junctions/:id/stream</code>)</span>
+  </div>
+
+  <h3>কেন</h3>
+  <ul>
+    <li><b>Traffic-এর আকৃতি একমুখী।</b> State update শুধু server → client যায়। Client → server যা
+      যায় তা হলো command, আর সেগুলো POST হওয়াই উচিত — কারণ command-গুলোর validation, HTTP status
+      code (409 stale ACK, 422 invalid), আর audit trail দরকার। একটা WebSocket frame-এর ভেতরে
+      command পাঠালে এই সবই হাতে বানাতে হতো।</li>
+    <li><b>Reconnect বিনামূল্যে পাওয়া যায়।</b> Browser-এর <code>EventSource</code> নিজে থেকেই
+      reconnect করে এবং <code>Last-Event-ID</code> header পাঠায়। Socket.io-তে এই আচরণ পেতে হলে
+      configure করতে হয় এবং নিজে resume logic লিখতে হয়।</li>
+    <li><b>Zero dependency, plain Express।</b> কয়েকটা header সেট করে <code>res.write()</code> —
+      ব্যস। এতে backend-এর dependency surface ছোট থাকে এবং evaluator-এর কাছে পুরো stream
+      implementation এক নজরে পড়ে ফেলা যায় (<code>infra/sseHub.js</code>)।</li>
+    <li><b>Debug করা সহজ।</b> <code>curl -N http://localhost:4000/api/junctions/A/stream</code>
+      চালালেই terminal-এ live event দেখা যায়। WebSocket debug করতে আলাদা client লাগে। README-তে
+      এই curl কমান্ডটা দেওয়া থাকবে।</li>
+    <li><b>Transition timing মিস হয় না।</b> ALL_RED মাত্র ২ সেকেন্ড স্থায়ী। Push-based হওয়ায় এই
+      সংক্ষিপ্ত state UI-তে নির্ভরযোগ্যভাবে দেখা যায় — concurrent stress test demo-র জন্য এটা
+      গুরুত্বপূর্ণ।</li>
+  </ul>
+
+  <h3>যে বিকল্পগুলো বিবেচনা করেছি</h3>
+  <table>
+    <tr><th>বিকল্প</th><th>কেন বাদ দিয়েছি</th></tr>
+    <tr>
+      <td>WebSocket (socket.io)</td>
+      <td>বেশি শক্তিশালী এবং দেখতে বেশি "serious" লাগে, কিন্তু এখানে তার bidirectional ক্ষমতা
+        ব্যবহারই হতো না। বিনিময়ে room management, reconnect/backoff, আর একটা সমান্তরাল
+        message-validation path লিখতে হতো — HTTP + Zod যা ইতিমধ্যেই দিচ্ছে। অব্যবহৃত ক্ষমতার জন্য
+        জটিলতা কেনা হতো।</td>
+    </tr>
+    <tr>
+      <td>Polling (500ms)</td>
+      <td>সবচেয়ে সহজ, কিন্তু ২ সেকেন্ডের ALL_RED বা ৫ সেকেন্ডের YELLOW-এর মাঝের মুহূর্তগুলো
+        এড়িয়ে যেতে পারে, ফলে UI state machine-কে "লাফানো" দেখায়। আরও বড় কথা, race-condition
+        handling demo করার সময় ঘটনার ক্রমটা ঠিকভাবে ধরা পড়ত না — যেটা এই assessment-এ স্পষ্টভাবে
+        দেখাতে বলা হয়েছে।</td>
+    </tr>
+  </table>
+
+  <div class="tradeoff">
+    <b>যে trade-off মেনে নিয়েছি:</b> SSE প্রতি connection-এ একটা HTTP connection ধরে রাখে, এবং
+    HTTP/1.1-এ browser-এর per-domain connection limit (৬) একটা সীমা। অনেক junction একসাথে দেখার
+    dashboard বানালে এটা সমস্যা হতো — সমাধান হিসেবে একটা multiplexed stream endpoint রাখা যেত।
+    বর্তমান single-junction console-এর জন্য প্রাসঙ্গিক নয়। এছাড়া কোনো proxy response buffer করলে
+    stream আটকে যেতে পারে, তাই <code>X-Accel-Buffering: no</code> header পাঠানো হচ্ছে।
+  </div>
+
+  <div class="sound">
+    <span class="lbl">Interview soundbite</span>
+    <i>"The data flow here is one-way — state out, commands in over POST — so SSE matches the
+    shape of the problem. Commands genuinely want to be HTTP requests because they need
+    validation, status codes like 409 for a stale ACK, and an audit trail; putting them in socket
+    frames would mean rebuilding all of that. SSE also gives me reconnect and
+    <code>Last-Event-ID</code> for free, and it is curl-debuggable. I did not choose WebSocket
+    because I would have paid for bidirectionality I never use."</i>
+  </div>
+</div>
+
+<!-- D7 -->
+<div class="d">
+  <div class="d-head">
+    <span class="d-num">7</span>
+    <h2>Redis deployment ও fallback কৌশল</h2>
+    <span class="d-tag">Infra</span>
+  </div>
+
+  <div class="chosen">
+    <span class="lbl">সিদ্ধান্ত</span>
+    <span class="val">Upstash Redis, আর না থাকলে in-memory fallback</span>
+  </div>
+
+  <p>Redis ব্যবহার হচ্ছে তিনটি কাজে: (১) <code>SETNX evt:&lt;event_id&gt;</code> দিয়ে idempotency-র
+  দ্রুত পথ, (২) manual override-এর TTL key, (৩) hot junction state cache। <code>UPSTASH_REDIS_URL</code>
+  না থাকলে একই interface-এর পেছনে একটা in-memory Map implementation লোড হয়।</p>
+
+  <h3>কেন</h3>
+  <ul>
+    <li><b>Evaluator-এর setup friction শূন্য করা।</b> যিনি মূল্যায়ন করবেন তার কাছে Docker না-ও
+      থাকতে পারে, বা তিনি হয়তো দ্রুত একবার চালিয়ে দেখতে চান। <code>npm install &amp;&amp; npm start</code>-এ
+      সব feature কাজ করা উচিত। একটা অচালু dependency-র কারণে পুরো submission না চললে সেটা
+      আমার দোষ, তার নয়।</li>
+    <li><b>Redis এখানে optimization, correctness-এর উৎস নয় — এই ভাগটা ইচ্ছাকৃত।</b> Idempotency-র
+      প্রকৃত উৎস হলো <code>telemetry_events.event_id</code>-এর PRIMARY KEY constraint। Redis শুধু
+      DB-তে যাওয়ার আগে দ্রুত reject করে। Redis সম্পূর্ণ হারিয়ে গেলেও কোনো duplicate event apply
+      হবে না, শুধু একটু বেশি DB hit হবে। এই "cache can fail, DB cannot" সীমানাটাই সঠিক design।</li>
+    <li><b>Interface-এর পেছনে রাখা testability বাড়ায়।</b> Domain test-গুলো in-memory
+      implementation দিয়েই চলে — কোনো network, কোনো container লাগে না।</li>
+    <li><b>Upstash serverless হওয়ায় শুধু একটা URL।</b> কোনো server চালানো, port খোলা বা memory
+      tune করা লাগে না; free tier এই আকারের workload-এ যথেষ্ট।</li>
+  </ul>
+
+  <h3>যে বিকল্পগুলো বিবেচনা করেছি</h3>
+  <table>
+    <tr><th>বিকল্প</th><th>কেন বাদ দিয়েছি</th></tr>
+    <tr>
+      <td>Local Docker Redis, fallback নেই</td>
+      <td>Development-এ পরিষ্কার, কিন্তু Redis-কে একটা hard dependency বানায়। Docker ছাড়া
+        evaluator-এর কাছে app চালুই হবে না — একটা ৫ ঘণ্টার কাজ একটা environment সমস্যায় শূন্য
+        হয়ে যেতে পারত।</td>
+    </tr>
+    <tr>
+      <td>Redis সম্পূর্ণ বাদ, শুধু Postgres</td>
+      <td>সবচেয়ে কম dependency এবং সম্পূর্ণ কার্যকর হতো: idempotency unique constraint দিয়ে, TTL
+        একটা <code>expires_at</code> column দিয়ে। বাদ দিইনি কারণ hot path-এ প্রতিটা duplicate
+        event-এর জন্য একটা DB round-trip লাগত, আর stress test-এ ঠিক সেই পথটাই hammer করা হয়।
+        তবে fallback mode-এ system কার্যত এই নকশাতেই চলে।</td>
+    </tr>
+    <tr>
+      <td>Redis-এ distributed lock (Redlock) দিয়ে concurrency</td>
+      <td>সক্রিয়ভাবে প্রত্যাখ্যান করেছি। Redlock-এর নিরাপত্তা নিয়ে সুপরিচিত বিতর্ক আছে, এবং এখানে
+        দরকারই নেই — per-junction actor একটা process-এর ভেতরে serialize করে, আর Postgres row lock
+        process-এর বাইরে। Redis-কে correctness-এর পথে আনলে উপরের "cache can fail" সীমানাটাই
+        ভেঙে যেত।</td>
+    </tr>
+  </table>
+
+  <div class="tradeoff">
+    <b>যে trade-off মেনে নিয়েছি:</b> দুটো code path মানে দুটোই test করা দরকার, নইলে fallback
+    নীরবে পচে যায়। তাই CI-তে (এবং README-র verification ধাপে) Redis ছাড়া একবার সম্পূর্ণ suite
+    চালানো হয়। এছাড়া in-memory mode একাধিক instance-এ কাজ করবে না — startup-এ একটা স্পষ্ট
+    warning log দেওয়া হয় যাতে কেউ ভুল করে সেভাবে deploy না করে।
+  </div>
+
+  <div class="sound">
+    <span class="lbl">Interview soundbite</span>
+    <i>"Redis is an optimization here, never a source of truth. Idempotency is actually enforced
+    by a primary key on <code>event_id</code>; Redis just rejects duplicates before they reach the
+    database. That split is deliberate — the cache is allowed to fail, the database is not. Hiding
+    it behind an interface with an in-memory fallback means the reviewer can run the whole thing
+    with <code>npm start</code>, and my domain tests need no container. The cost is two code paths,
+    so CI runs the suite once with Redis absent."</i>
+  </div>
+</div>
+
+<!-- D8 -->
+<div class="d">
+  <div class="d-head">
+    <span class="d-num">8</span>
+    <h2>Three.js visualization-এর পরিধি</h2>
+    <span class="d-tag">Scope</span>
+  </div>
+
+  <div class="chosen">
+    <span class="lbl">সিদ্ধান্ত</span>
+    <span class="val">হালকা 3D — junction, signal light, queue block। গাড়ির animation নয়।</span>
+  </div>
+
+  <p>Top-down 3D দৃশ্য: চার দিকের রাস্তা, প্রতি দিকে একটা signal light, আর queue count অনুযায়ী
+  কয়েকটা box। <code>actual_signals</code> দেখায় light-এর রঙে, <code>desired_signals</code> দেখায়
+  তার চারপাশের outline ring-এ; দুটো না মিললে ring pulse করে।</p>
+
+  <h3>কেন</h3>
+  <ul>
+    <li><b>Visualization-কে একটা diagnostic করে তোলা, decoration নয়।</b> desired বনাম actual-এর
+      পার্থক্য এই system-এর সবচেয়ে গুরুত্বপূর্ণ ধারণা, এবং সেটা একটা table-এ দুটো column হিসেবে
+      দেখালে চোখে পড়ে না। রঙ বনাম ring হিসেবে দেখালে divergence তাৎক্ষণিকভাবে দৃশ্যমান হয় —
+      অর্থাৎ 3D এখানে একটা আসল কাজ করছে।</li>
+    <li><b>Budget allocation।</b> ৫–৬ ঘণ্টার মধ্যে এটা ~১ ঘণ্টা। Assessment-এ স্পষ্ট লেখা আছে
+      primary focus backend (event-driven, concurrency, fault tolerance) এবং frontend
+      secondary। UI-তে অতিরিক্ত সময় দেওয়া মানে যেখানে নম্বর সেখান থেকে সময় কাটা।</li>
+    <li><b>গাড়ির animation-এর মূল্য কম।</b> চলন্ত গাড়ি state machine সম্পর্কে নতুন কোনো তথ্য দেয়
+      না — queue count ইতিমধ্যেই পুরো তথ্যটা বহন করে। এটা বিশুদ্ধ polish, এবং polish-এর আগে
+      correctness।</li>
+    <li><b>Degradation path পরিষ্কার।</b> Scene-টা শুধু state props নেয়। সময় ফুরিয়ে গেলে একই
+      props দিয়ে একটা SVG component বসিয়ে দেওয়া যায়, বাকি কিছু বদলাতে হয় না।</li>
+  </ul>
+
+  <h3>যে বিকল্পগুলো বিবেচনা করেছি</h3>
+  <table>
+    <tr><th>বিকল্প</th><th>কেন বাদ দিয়েছি</th></tr>
+    <tr>
+      <td>পূর্ণ 3D — চলন্ত গাড়ি, OrbitControls, lighting</td>
+      <td>আনুমানিক ২–৩ ঘণ্টা। দেখতে চমৎকার হতো, কিন্তু সেই সময়টা crash recovery বা concurrency
+        test থেকে কাটতে হতো — যেগুলো spec-এ সরাসরি চাওয়া হয়েছে। একটা সুন্দর UI-র সাথে দুর্বল
+        backend এই নির্দিষ্ট assessment-এ সবচেয়ে খারাপ সমন্বয়।</td>
+    </tr>
+    <tr>
+      <td>আগে 2D SVG, সময় থাকলে পরে 3D</td>
+      <td>সবচেয়ে নিরাপদ পথ এবং গুরুত্ব সহকারে বিবেচনা করেছি। বাদ দিয়েছি কারণ এতে কার্যত একই
+        component দুবার লেখা হতো। তার বদলে 3D-টাই ছোট রেখে একবারে লিখছি — আর SVG-টা আনুষ্ঠানিক
+        fallback হিসেবে plan-এ রাখা আছে, যদি Three.js-এ ১ ঘণ্টার বেশি লাগে।</td>
+    </tr>
+  </table>
+
+  <div class="tradeoff">
+    <b>যে trade-off মেনে নিয়েছি:</b> Scene-টা স্থির দেখাবে — গাড়ি চলবে না, ক্যামেরা ঘুরবে না।
+    Demo করার সময় এটা কম impressive লাগতে পারে। এই ঝুঁকি কমাতে motion-টা সেখানেই রেখেছি যেখানে
+    তার তথ্যমূল্য আছে: divergence হলে ring-এর pulse, আর transition-এ light-এর রঙ বদলানো।
+  </div>
+
+  <div class="sound">
+    <span class="lbl">Interview soundbite</span>
+    <i>"I scoped the 3D view to do one job the UI could not otherwise do: make
+    <code>desired</code> versus <code>actual</code> state visible at a glance — colour for actual,
+    a ring for desired, pulsing when they diverge. Animated vehicles would have cost two to three
+    hours and told the reviewer nothing the queue count does not already say. The spec names the
+    backend as primary focus, so I spent the budget there and kept the scene behind a pure props
+    interface, with an SVG fallback if it overran."</i>
+  </div>
+</div>
+
+<div class="footer">
+  Architecture Decision Record · Factory Floor Traffic &amp; Bay Interlock System ·
+  Tahsan Zahid · CSI Smart Tech Backend Developer Intern Assessment (V3)
+</div>
+
+</body>
+</html>

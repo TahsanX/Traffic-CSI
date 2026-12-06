@@ -199,6 +199,9 @@ function issueCommand(state, { toPhaseState, toPhaseId, now, commandId, reason }
     pendingCommandDeadlineAt: now + state.config.ackTimeoutMs,
     pendingPhaseState: toPhaseState,
     pendingPhaseId: toPhaseId,
+    // The outgoing phase's deadline is consumed the moment we start leaving
+    // it. The next one is set from the ACK, not from here.
+    phaseDeadlineAt: null,
   };
 
   const effects = [
@@ -272,11 +275,23 @@ function degrade(state, { reason, now, commandId }) {
   // Assert ALL_RED once.  ALL_RED is reachable from every clearance state, so
   // this never violates the sequence invariant.
   const signals = allRedSignals(state.config);
+
+  // Anything we previously knew to be moving is now *unknown*, not still
+  // moving: we have just commanded it to red and have no confirmation either
+  // way.  Leaving a stale GREEN in actualSignals would paint a green lamp on
+  // a junction that is in fail-safe, which is the single most dangerous
+  // misreading this console could offer.  `null` says what is true — we do
+  // not know — and the fail-safe ACK, if it ever lands, turns it into RED.
+  const unknownActual = Object.fromEntries(
+    Object.entries(state.actualSignals ?? {}).map(([d, s]) => [d, s === SIGNAL.RED ? SIGNAL.RED : null]),
+  );
+
   next = {
     ...next,
     activePhaseId: null,
     phaseState: PHASE_STATE.ALL_RED,
     desiredSignals: signals,
+    actualSignals: unknownActual,
     pendingCommandId: commandId,
     pendingCommandDeadlineAt: now + state.config.ackTimeoutMs,
     pendingPhaseState: PHASE_STATE.ALL_RED,
@@ -885,15 +900,30 @@ function applyTick(state, event) {
 
 /**
  * @param {object} state   current junction state
- * @param {object} event   { type, now, commandId?, ...payload }
- *                         `commandId` is supplied by the caller rather than
- *                         generated here so the reducer stays pure and tests
- *                         stay deterministic.
+ * @param {object} event   { type, now, commandId?, nextCommandId?, ...payload }
+ *
+ * Two different ids, deliberately kept apart:
+ *
+ *   event.commandId      the command this event REFERS to. Only an ACK or a
+ *                        NACK carries one, and it is the fencing token the
+ *                        engine checks against `pendingCommandId`.
+ *
+ *   event.nextCommandId  the id to assign if this turn ISSUES a new command.
+ *
+ * Conflating them is subtly fatal in both directions: overwrite `commandId`
+ * with a freshly minted id and every ACK is rejected as stale, so no command
+ * is ever confirmed; reuse the ACK's id for the command it unblocks and the
+ * new command collides with the one it replaced.
+ *
+ * Both are supplied by the caller rather than generated here, so the reducer
+ * stays pure and tests stay deterministic.
  */
 export function reduce(state, event) {
   const now = event.now ?? Date.now();
-  const commandId = event.commandId ?? event.nextCommandId ?? null;
-  const ev = { ...event, now, nextCommandId: commandId };
+  // Deterministic fallback so a caller that forgets nextCommandId still gets
+  // a unique, non-null id rather than a command keyed on null.
+  const nextCommandId = event.nextCommandId ?? `cmd-${state.junctionId}-${state.version + 1}`;
+  const ev = { ...event, now, nextCommandId };
 
   let step;
   switch (event.type) {
@@ -928,9 +958,23 @@ export function reduce(state, event) {
   // Every event is followed by exactly one evaluation pass, so there is a
   // single place where transitions are decided no matter what woke the
   // junction up.
-  const after = evaluate(step.state, { now, commandId });
+  const after = evaluate(step.state, { now, commandId: nextCommandId });
 
-  const nextState = { ...after.state, version: state.version + 1 };
+  // A phase deadline that has already fired and produced no transition is
+  // spent, so it must be cleared.
+  //
+  // Leaving it set makes nextWakeupAt schedule a timer in the past; that
+  // timer fires at once, changes nothing, and schedules itself again. An
+  // idle junction then spins forever — and because every turn is a database
+  // transaction, it spins against the database rather than merely burning
+  // CPU. Any branch that still wants to be woken sets a *future* deadline
+  // explicitly, so clearing a spent one here is always safe.
+  let settled = after.state;
+  if (settled.phaseDeadlineAt != null && settled.phaseDeadlineAt <= now) {
+    settled = { ...settled, phaseDeadlineAt: null };
+  }
+
+  const nextState = { ...settled, version: state.version + 1 };
   const effects = [...step.effects, ...after.effects];
 
   return { ...withWakeup(nextState, effects), result: step.result ?? {} };

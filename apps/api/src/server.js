@@ -47,9 +47,15 @@ async function main() {
       }),
   });
 
+  // The DELAYED mode only demonstrates anything if its reply lands *after*
+  // the engine has already given up, so it is derived from the ACK budget
+  // rather than fixed. Hard-coding 6s silently stopped simulating a late ACK
+  // the moment the timeout was raised to 8s — the "late" reply was arriving
+  // early and being accepted.
+  const ackTimeoutMs = Number(process.env.CONTROLLER_ACK_TIMEOUT_MS ?? 8000);
   const controllerAdapter = new ControllerAdapter({
     ackDelayMs: Number(process.env.CONTROLLER_ACK_DELAY_MS ?? 120),
-    delayedAckMs: Number(process.env.CONTROLLER_DELAYED_ACK_MS ?? 6000),
+    delayedAckMs: Number(process.env.CONTROLLER_DELAYED_ACK_MS ?? Math.round(ackTimeoutMs * 1.75)),
     onResponse: (junctionId, commandId, result) =>
       service.controllerResponse(junctionId, commandId, result).catch((err) => {
         // A stale ACK reaching us here is an expected outcome, not a crash.

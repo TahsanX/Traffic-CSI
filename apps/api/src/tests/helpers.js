@@ -27,10 +27,16 @@ export class Junction {
     return this;
   }
 
-  /** Deliver one event to the reducer and collect its effects. */
+  /**
+   * Deliver one event to the reducer and collect its effects.
+   *
+   * `nextCommandId` is always a fresh id, and is kept separate from any
+   * `commandId` the payload carries — an ACK quotes an existing command, and
+   * the id of the command it unblocks must not be the same value.
+   */
   send(type, payload = {}) {
-    const commandId = payload.commandId ?? `cmd-${++this.commandSeq}`;
-    const out = reduce(this.state, { type, now: this.now, commandId, ...payload });
+    const nextCommandId = `cmd-${++this.commandSeq}`;
+    const out = reduce(this.state, { type, now: this.now, nextCommandId, ...payload });
 
     this.state = out.state;
     this.lastResult = out.result;

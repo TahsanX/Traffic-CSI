@@ -100,10 +100,13 @@ export async function dispatch(junctionId, event, { telemetry = null } = {}) {
     if (!before) throw new JunctionNotFound(junctionId);
 
     const now = Date.now();
-    const commandId = randomUUID();
+    // `nextCommandId`, never `commandId`: an ACK event arrives carrying the id
+    // of the command it confirms, and clobbering that with a freshly minted
+    // one makes every ACK look stale, so nothing is ever confirmed.
+    const nextCommandId = randomUUID();
 
     // --- pure decision, no I/O, no await ---------------------------------
-    const { state: after, effects, result } = reduce(before, { ...event, now, commandId });
+    const { state: after, effects, result } = reduce(before, { ...event, now, nextCommandId });
 
     const sendEffect = effects.find((e) => e.type === EFFECT.SEND_COMMAND) ?? null;
     const timerEffect = effects.find((e) => e.type === EFFECT.SCHEDULE_TIMER) ?? null;
@@ -142,11 +145,16 @@ export async function dispatch(junctionId, event, { telemetry = null } = {}) {
     // --- side effects, only once the turn is durably recorded ------------
     if (sendEffect) controller?.send(junctionId, sendEffect);
 
-    // A command we abandoned must not have its simulated reply land later and
-    // be processed as a stale ACK we never needed to see.
-    for (const u of commandUpdates) {
-      if (u.status === COMMAND_STATUS.TIMED_OUT) controller?.abandon(u.id);
-    }
+    // Note what is deliberately NOT done here: a timed-out command's pending
+    // reply is not cancelled.
+    //
+    // An earlier version called controller.abandon() on timeout to keep the
+    // logs tidy. That is not something you can do to real hardware — a PLC
+    // that is simply slow will answer eventually, whatever we have decided in
+    // the meantime — and cancelling the reply deleted the exact scenario the
+    // simulator's DELAYED mode exists to produce. Letting it land is what
+    // proves the fencing token works: it arrives, it is refused with 409, and
+    // STALE_ACK_REJECTED appears in the audit log.
 
     timers?.schedule(junctionId, timerEffect?.at ?? null);
 

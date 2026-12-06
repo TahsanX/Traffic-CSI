@@ -69,6 +69,28 @@ describe('Controller failures', () => {
     assert.ok(j.hasAudit(AUDIT.ENTERED_DEGRADED));
   });
 
+  test('entering fail-safe marks the moving signals unknown, not still green', () => {
+    const j = new Junction();
+    j.forceGreen('NS');
+    assert.equal(j.state.actualSignals.NORTH, 'GREEN');
+
+    // Force a transition the controller will never answer.
+    j.arrive('EAST', 'TRUCK');
+    j.advance(j.state.config.minGreenMs + 1);
+    j.tick();
+    j.advance(j.state.config.ackTimeoutMs + 1);
+    j.tick();
+
+    assert.equal(j.state.mode, MODE.DEGRADED);
+    assert.equal(
+      j.state.actualSignals.NORTH,
+      null,
+      'a stale GREEN here would paint a green lamp on a junction that is in fail-safe',
+    );
+    assert.equal(j.state.actualSignals.EAST, 'RED', 'what was already red is still known to be red');
+    assert.deepEqual(j.greens(), [], 'nothing is commanded green');
+  });
+
   test('a NACK degrades immediately', () => {
     const j = new Junction();
     j.arrive('NORTH', 'TRUCK');
@@ -103,6 +125,53 @@ describe('Controller failures', () => {
     const j = new Junction();
     const out = j.send(EVENT.CONTROLLER_ACK, { commandId: 'made-up-id' });
     assert.equal(out.result.code, 'STALE_ACK');
+  });
+
+  /**
+   * Regression test for a bug that only showed up against a live server: the
+   * service built its engine event as `{ ...event, now, commandId }`, so the
+   * freshly minted id overwrote the one the ACK was quoting. Every ACK was
+   * then rejected as stale, nothing was ever confirmed, and every junction
+   * eventually fell into DEGRADED on a controller that was answering in
+   * 120 ms. The domain tests missed it because they call reduce() directly
+   * with the right id already in place.
+   */
+  test('an ACK quoting the in-flight command is accepted, whatever else the turn carries', () => {
+    const j = new Junction();
+    j.arrive('NORTH', 'TRUCK');
+    const inFlight = j.state.pendingCommandId;
+    assert.ok(inFlight);
+
+    // A fresh nextCommandId rides along on the same turn, exactly as the
+    // service supplies one for every dispatch.
+    const out = j.send(EVENT.CONTROLLER_ACK, { commandId: inFlight, nextCommandId: 'brand-new-id' });
+
+    assert.equal(out.result.accepted, true, 'the ACK must not be mistaken for a stale one');
+    assert.equal(j.state.actualSignals.NORTH, 'GREEN');
+    assert.equal(j.state.pendingCommandId, null);
+  });
+
+  test('a command issued on the same turn as an ACK gets its own id', () => {
+    const j = new Junction();
+    j.forceGreen('NS');
+
+    // Drive a phase change so an ACK confirms one command and immediately
+    // triggers the next.
+    j.arrive('EAST', 'TRUCK');
+    j.advance(j.state.config.minGreenMs + 1);
+    j.tick();
+
+    const yellowId = j.state.pendingCommandId;
+    j.send(EVENT.CONTROLLER_ACK, { commandId: yellowId, nextCommandId: 'fresh-1' });
+    j.now = j.state.phaseDeadlineAt;
+    j.tick();
+
+    const allRedId = j.state.pendingCommandId;
+    assert.ok(allRedId);
+    assert.notEqual(allRedId, yellowId, 'a new command must never reuse the id of the one it follows');
+
+    const ids = j.commands.map((c) => c.commandId);
+    assert.equal(new Set(ids).size, ids.length, 'every issued command id must be unique');
   });
 
   test('an offline controller does not produce a retry storm', () => {
@@ -182,6 +251,79 @@ describe('Controller failures', () => {
     const out = j.recover();
     assert.equal(out.result.accepted, false);
     assert.equal(out.result.code, 'NOT_DEGRADED');
+  });
+});
+
+describe('Liveness — an idle junction must settle', () => {
+  /**
+   * Regression test for a spin discovered only by running the stack against a
+   * real database: when evaluate() decided there was nothing to do, it left
+   * `phaseDeadlineAt` sitting in the past. nextWakeupAt then scheduled a timer
+   * for a moment already gone, which fired immediately, changed nothing, and
+   * rescheduled itself. The junction never settled, and since every turn is a
+   * database transaction it hammered Postgres rather than merely the CPU.
+   *
+   * The domain tests missed it because the test driver's settle() has a
+   * no-progress break; only the live run showed the tick counter climbing on
+   * a junction with no vehicles at all.
+   */
+  const assertSettles = (j, label) => {
+    for (let i = 0; i < 25; i++) {
+      if (j.state.phaseDeadlineAt == null) break;
+      j.now = Math.max(j.now, j.state.phaseDeadlineAt);
+      j.tick();
+      if (j.pending) j.ack();
+    }
+    assert.equal(
+      j.state.phaseDeadlineAt,
+      null,
+      `${label}: a spent deadline was left set, so the timer registry would spin`,
+    );
+  };
+
+  test('an empty junction stops asking to be woken up', () => {
+    const j = new Junction();
+    j.tick();
+    assertSettles(j, 'empty AUTOMATIC junction');
+  });
+
+  test('a junction resting on green with no other demand settles', () => {
+    const j = new Junction();
+    j.forceGreen('NS');
+    assertSettles(j, 'green with no competing demand');
+  });
+
+  test('a junction held in MANUAL settles between lease deadlines', () => {
+    const j = new Junction();
+    j.forceGreen('NS');
+    j.manual('NS');
+    if (j.pending) j.ack();
+
+    for (let i = 0; i < 25; i++) {
+      const wake = j.state.phaseDeadlineAt;
+      if (wake == null) break;
+      j.now = Math.max(j.now, wake);
+      j.tick();
+      if (j.pending) j.ack();
+    }
+    assert.equal(j.state.phaseDeadlineAt, null, 'MANUAL left a spent phase deadline set');
+  });
+
+  test('a recovered junction settles instead of ticking forever', () => {
+    const j = new Junction();
+    const recovered = recoverFromPersistedState(structuredClone(j.state), j.now);
+    const j2 = new Junction();
+    j2.state = recovered.state;
+    j2.now = j.now;
+
+    // This is exactly the live scenario: boot, recover, no traffic at all.
+    assertSettles(j2, 'freshly recovered junction');
+  });
+
+  test('a deadline in the future is NOT cleared', () => {
+    const j = new Junction();
+    j.forceGreen('NS');
+    assert.ok(j.state.phaseDeadlineAt > j.now, 'minGreen is still pending and must stay scheduled');
   });
 });
 

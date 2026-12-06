@@ -20,9 +20,26 @@ import { allDirections } from '../domain/invariants.js';
 const toDate = (ms) => (ms == null ? null : new Date(ms));
 const toMs = (d) => (d == null ? null : new Date(d).getTime());
 
+/**
+ * Deployment-level overrides for the engine's defaults.
+ *
+ * This is the composition root for configuration: src/domain holds plain
+ * constants and never reads the environment, so the knob that depends on
+ * where the database lives is applied here, at the boundary.
+ *
+ * A value stored on the junction itself still wins — per-junction tuning is
+ * more specific than a per-process default.
+ */
+function withEnvOverrides(config) {
+  const out = { ...config };
+  const ackTimeout = Number(process.env.CONTROLLER_ACK_TIMEOUT_MS);
+  if (Number.isFinite(ackTimeout) && ackTimeout > 0) out.ackTimeoutMs = ackTimeout;
+  return out;
+}
+
 /** DB rows -> the state object the engine expects. */
 function hydrate(junction, stateRow, queueRows) {
-  const config = { ...DEFAULT_CONFIG, ...(junction.config ?? {}) };
+  const config = withEnvOverrides({ ...DEFAULT_CONFIG, ...(junction.config ?? {}) });
   const queues = Object.fromEntries(allDirections(config).map((d) => [d, []]));
 
   for (const row of queueRows) {
@@ -171,7 +188,7 @@ export async function junctionExists(junctionId) {
 // ---------------------------------------------------------------------------
 
 export async function createJunction({ id, name, config = {} }) {
-  const merged = { ...DEFAULT_CONFIG, ...config };
+  const merged = withEnvOverrides({ ...DEFAULT_CONFIG, ...config });
   const initial = createInitialState({ junctionId: id, name, config: merged });
 
   return prisma.$transaction(async (tx) => {

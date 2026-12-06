@@ -199,6 +199,28 @@ export const DEFAULT_CONFIG = Object.freeze({
   manualIdleMs: 30000,
   manualHardMs: 120000,
 
-  /** How long the controller has to ACK before we fail safe. */
-  ackTimeoutMs: 3000,
+  /**
+   * How long the controller has to ACK before we fail safe.
+   *
+   * This budget is NOT just the controller's round trip. The clock starts
+   * when the engine decides, and the command only reaches the controller
+   * after the turn has been committed — so it has to cover
+   *
+   *     persist the turn  +  send  +  controller reply  +  persist the ACK
+   *
+   * With a co-located database those writes are single-digit milliseconds and
+   * 2–3s is a sensible production value. Against a remote managed Postgres
+   * (this project points at Supabase in ap-northeast-1) each turn costs the
+   * best part of a second, and a 3s budget was being consumed by our own
+   * persistence before the simulated PLC had even been asked — the junction
+   * then failed safe on a controller that had answered in 120 ms.
+   *
+   * 8s is chosen to sit comfortably above observed round trips. It is a plain
+   * constant here — reading an environment variable would make this module
+   * depend on the runtime, and the whole point of src/domain is that it does
+   * not. The deployment override (CONTROLLER_ACK_TIMEOUT_MS) is applied in
+   * models/junctionRepo.js, and a junction can also carry its own
+   * `ackTimeoutMs` in its stored config.
+   */
+  ackTimeoutMs: 8000,
 });

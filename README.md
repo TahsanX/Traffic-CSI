@@ -34,7 +34,7 @@ Redis is optional. With no `UPSTASH_REDIS_*` set, the API logs a warning and use
 cache; every feature behaves identically because Redis is never a source of truth here.
 
 ```bash
-npm test                        # 64 domain tests, no database or server required
+npm test                        # 72 domain tests, no database or server required
 ```
 
 ---
@@ -57,7 +57,7 @@ reduce(state, event) -> { state, effects, result }
 ```
 
 It performs no I/O. It returns a list of *effects* (`SEND_COMMAND`, `SCHEDULE_TIMER`, `AUDIT`) and
-the service layer executes them. That is why `npm test` runs 64 scenarios — including crash
+the service layer executes them. That is why `npm test` runs 72 scenarios — including crash
 recovery and a 400-event randomised soak — in under a second with no database, no server and no
 timers.
 
@@ -338,13 +338,25 @@ trade-offs accepted — in **`docs/Architecture_Decision_Record.pdf`**. Summaris
 - SSE live streaming
 - Operator console: 3D view, live status, controls, concurrent stress test, filterable history,
   junction switching and creation
-- **64 passing tests**, including a 400-event randomised soak asserting no invariant ever breaks
+- **72 passing tests**, including a 400-event randomised soak asserting no invariant ever breaks
+- **Verified end-to-end against live Supabase Postgres and Upstash Redis** — all 19 manual drills
+  below pass, including the crash-recovery drill
+
+### Found only by running it
+
+Five defects survived both review and the domain suite, and were caught only by driving the real
+stack. Each now has a regression test.
+
+| Defect | Why the tests missed it |
+|---|---|
+| `dispatch()` built its event as `{ ...event, now, commandId }`, so a freshly minted id overwrote the one an ACK was quoting — **no ACK could ever be accepted**, and every junction eventually fell to DEGRADED on a controller answering in 120 ms | The domain tests call `reduce()` directly with the right id already in place |
+| A spent `phaseDeadlineAt` was left in the past, so the timer fired immediately, changed nothing and rescheduled itself — an idle junction spun forever, one database transaction per spin | The test driver's `settle()` has a no-progress break |
+| Entering fail-safe left stale `GREEN` values in `actualSignals`, so the console would paint a green lamp on a junction in DEGRADED | No test asserted on `actualSignals` *after* degrading |
+| `controller.abandon()` on timeout cancelled the pending reply, deleting the exact scenario the simulator's DELAYED mode exists to produce | The simulator is not part of the domain layer |
+| On Windows, `../components/JunctionScene` resolved to `junctionScene.js`, silently dropping the 3D view from the bundle | Case-insensitive filesystem; the build only warned |
 
 ### Not done
 
-- **End-to-end run against a live database has not been performed by me** — I had no Supabase
-  credentials. Every layer builds, imports cleanly and the domain suite passes; the Prisma schema
-  and repository are unverified against a real server.
 - MQTT transport (bonus)
 - Multi-instance deployment (the optimistic lock is in place, but the timer registry and controller
   simulator are per-process)
@@ -383,19 +395,23 @@ The eight in `docs/Architecture_Decision_Record.pdf` — emergency vs manual pre
 bounds, stale-ACK handling, DEGRADED semantics and recovery, the concurrency strategy, the scoring
 formula and its weights, the stack, and the 3D scope.
 
-**Bugs found by testing, not by generation**
+**Bugs found by testing and running, not by generation**
 
-Writing tests first surfaced five real defects that review alone had missed:
+Nine real defects survived AI generation and my own review. Four were caught by writing the tests:
 
 1. A timer re-armed in the past after `maxGreen`, spinning the registry forever
 2. An emergency arrival escaping `DEGRADED` — a safety hole
 3. A manual command silently overwriting `EMERGENCY` mode when both landed in one burst
 4. A synchronous throw in a timer callback crashing the whole process (`Promise.resolve(fn())` does
    not catch it)
-5. A case-insensitive filesystem resolving `JunctionScene.jsx` to `junctionScene.js`, silently
-   dropping the 3D view from the bundle
 
-All AI-generated code was reviewed, and in several places rewritten, before being committed.
+Five more survived the test suite as well, and only appeared when the stack was driven against a
+real database — including the worst one, where **no controller ACK could ever be accepted**. They
+are listed in *Implementation Status* above, with why each was invisible to the tests.
+
+That ratio is the honest lesson from this build: the generated code reads convincingly and the unit
+tests agree with it, because both share the same assumptions. Running it is what disagrees. All
+AI-generated code was reviewed, and in several places rewritten, before being committed.
 
 ---
 
@@ -432,18 +448,33 @@ curl -N http://localhost:4000/api/junctions/JUNCTION_A/stream
 ## Verification
 
 ```bash
-npm test                        # 64 domain tests: invariants, policies, faults, telemetry, actor
-npm test --workspace=apps/api   # same
+npm test                        # 72 domain tests: invariants, policies, faults, telemetry, actor
 ```
 
-Manual drills, all visible in the audit log:
+### Drills run against live Supabase + Upstash
 
-| Drill | Expected |
+Every row below was executed against the real stack, not simulated. All are visible in the audit
+log; "forcing a transition" means piling demand on whichever phase is *not* currently green, since
+adding vehicles to the phase that already holds green correctly issues no command at all.
+
+| Drill | Observed |
 |---|---|
-| Controller → **Offline**, then trigger a transition | Times out, mode `DEGRADED`, all red, no retry storm |
-| Controller → **Late ACK**, then transition | `DEGRADED`, then the ACK returns 409 `STALE_ACK` |
-| **Concurrent stress test** button | Duplicate suppressed, emergency outranks manual, one ordered audit sequence |
-| Emergency during a manual override | Mode `EMERGENCY`, lease paused, returns to `MANUAL` on clear |
-| Hold manual for >120s with activity | Auto-returns with `MANUAL_HARD_EXPIRED` |
-| `Ctrl+C` during a yellow, restart | `RECOVERED_FROM_RESTART`, outcome `DEGRADED` |
-| Remove `UPSTASH_*`, restart | Warning logged, all endpoints behave identically |
+| Normal flow | `ALL_RED → GREEN` on the scheduled phase, ACK confirmed, `diverged` false |
+| Same `event_id` twice, concurrently | one `APPLIED`, one `DUPLICATE` (cache), queue `+1` |
+| `CLEARED` before its `ARRIVED` | queue unchanged — the tombstone cancelled the late arrival |
+| Phase change | observed `GREEN → YELLOW → ALL_RED`, never two conflicting greens |
+| Controller **Offline**, force a transition | `DEGRADED`, zero greens, `actualSignals` go *unknown* rather than stale green |
+| Manual command while `DEGRADED` | `409 JUNCTION_DEGRADED` |
+| Telemetry while `DEGRADED` | still ingested — data plane up, control plane frozen |
+| 14 s idle while `DEGRADED` | `controller.sent` unchanged — no retry storm |
+| `RECOVER` | back to `AUTOMATIC`, serves the queue it kept |
+| Controller **Late ACK**, force a transition | `DEGRADED`, then the late ACK lands and is refused — `STALE_ACK_REJECTED` |
+| Five concurrent requests | duplicate suppressed, emergency outranked the manual request, actor `maxObservedDepth = 3` |
+| Clear the emergency | returned to `MANUAL` — the mode it had suspended |
+| History filters | `event_type` and `direction` narrow server-side, correctly |
+| Create junction with a direction in two phases | `422` — ambiguous conflict matrix |
+| Create `GATE_IN / GATE_OUT / DOCK_A` junction | `201`, and the engine drives the new geometry |
+| **Kill mid-YELLOW, restart** | `ALL_RED → DEGRADED`, 30 queued vehicles survived, orphaned command id audited, manual refused, `RECOVER` restored service |
+| Second junction, nothing in flight, same restart | `ALL_RED → AUTOMATIC` — the other recovery branch |
+| Idle junction | tick counter stops climbing; the junction genuinely rests |
+| Remove `UPSTASH_*`, restart | warning logged, every endpoint behaves identically |

@@ -63,6 +63,35 @@ export default function ControlPanel({ state, onAction, busy }) {
   };
 
   /**
+   * Clear the emergency vehicle that currently holds the junction.
+   *
+   * This exists because "Clear oldest" is not enough: an ambulance that
+   * arrived behind other traffic is not the oldest in its direction, so there
+   * was no way to release EMERGENCY mode from the console at all — and the
+   * stress test deliberately creates exactly that state.
+   */
+  const clearEmergency = () => {
+    const e = state.emergency;
+    if (!e) return;
+    return run(() =>
+      api.sendTelemetry(
+        api.buildEvent({
+          junctionId,
+          type: 'VEHICLE_CLEARED',
+          direction: e.direction,
+          vehicleId: e.vehicleId,
+        }),
+      ),
+    );
+  };
+
+  /** How many emergency vehicles are queued anywhere on the junction. */
+  const emergencyCount = Object.values(state?.queues ?? {}).reduce(
+    (n, q) => n + (q.vehicles ?? []).filter((v) => v.vehicleType === 'EMERGENCY').length,
+    0,
+  );
+
+  /**
    * Fires the same event_id twice, concurrently. The second must come back as
    * a duplicate without touching the queue — this is the idempotency guarantee
    * made visible.
@@ -166,6 +195,25 @@ export default function ControlPanel({ state, onAction, busy }) {
   return (
     <div className="panel">
       <h2 className="panel__title">Operator Controls</h2>
+
+      {/* The one control that must always be reachable: an emergency holds the
+          junction until its vehicle is cleared, and it is rarely the oldest in
+          its direction, so "Clear oldest" cannot release it. */}
+      {state.emergency && (
+        <section className="panel__section">
+          <h3 className="panel__heading">Emergency in progress</h3>
+          <p className="hint hint--warn">
+            <code>{state.emergency.vehicleId}</code> on <strong>{state.emergency.direction}</strong> holds the
+            junction. {state.previousMode ? `${state.previousMode} is suspended and resumes when it clears.` : ''}
+            {emergencyCount > 1 && ` ${emergencyCount} emergency vehicles are queued in total.`}
+          </p>
+          <div className="btn-row">
+            <button className="btn btn--danger" onClick={clearEmergency} disabled={busy}>
+              Clear this emergency{emergencyCount > 1 ? ` (${emergencyCount} queued)` : ''}
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* ---------------- traffic simulation ---------------- */}
       <section className="panel__section">

@@ -437,7 +437,10 @@ AI-generated code was reviewed, and in several places rewritten, before being co
 
 ## API reference
 
-Import `docs/api-collection.json` into Postman or Insomnia.
+- **`docs/API_TESTING.md`** — a request-by-request walkthrough with payloads,
+  headers and query params, and the response each one actually returns. Every
+  example in it was executed against the live deployment.
+- `docs/api-collection.json` — importable into Postman, Insomnia or Hoppscotch.
 
 | Method | Path | Purpose |
 |---|---|---|

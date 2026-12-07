@@ -1,0 +1,55 @@
+# Render blueprint for the API.
+#
+# Only the backend lives here. The Next.js console goes to Vercel, which is
+# what it is built for — see DEPLOY.md.
+#
+# Why a persistent web service rather than a serverless function: this API is
+# stateful between requests. The per-junction actor is an in-process Map, the
+# clearance sequence is driven by setTimeout, and SSE holds a connection open.
+# All three need a process that stays alive after a response is sent.
+
+services:
+  - type: web
+    name: csi-factory-interlock-api
+    runtime: node
+    plan: free
+
+    # Singapore is the closest Render region to both Bangladesh and the
+    # Supabase instance in ap-northeast-1. That matters more than usual here:
+    # a command's ACK budget has to cover two database round trips, so moving
+    # the API next to the database makes the deployed service noticeably
+    # quicker than running it from a laptop in Dhaka.
+    region: singapore
+
+    rootDir: .
+    buildCommand: npm install && npm run db:generate --workspace=apps/api
+    startCommand: npm start --workspace=apps/api
+
+    healthCheckPath: /api/health
+
+    envVars:
+      - key: NODE_ENV
+        value: production
+
+      # Render injects PORT; src/server.js already reads it.
+
+      # Set in the Render dashboard, never here — this file is committed.
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+
+      # The Vercel URL of the operator console. Start as * to get the first
+      # deploy working, then tighten it once the frontend has a domain.
+      - key: CORS_ORIGIN
+        sync: false
+
+      # From Singapore the database is ~70 ms away rather than ~300 ms, so the
+      # 8s default has far more headroom here than it does locally. Left
+      # explicit so the value is visible next to the thing that justifies it.
+      - key: CONTROLLER_ACK_TIMEOUT_MS
+        value: "8000"

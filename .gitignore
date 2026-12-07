@@ -36,3 +36,6 @@ coverage/
 # --- misc ---
 *.local
 .turbo/
+
+# --- vercel ---
+.vercel

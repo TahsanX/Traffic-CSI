@@ -16,7 +16,25 @@ import * as service from '../services/junctionService.js';
  */
 export async function ingest(req, res) {
   const outcome = await telemetry.ingest(req.body);
-  res.status(outcome.status === 'REJECTED' ? 422 : 200).json(outcome);
+
+  if (outcome.status !== 'REJECTED') return res.json(outcome);
+
+  // A rejection is a client error, so it keeps the 422 — but it also has to
+  // carry the same { error: { code, message } } envelope every other failure
+  // in this API uses. Returning a bare outcome object here was the one place
+  // that broke that promise, which meant a client could not handle failures
+  // uniformly. The outcome fields are kept alongside it, so nothing is lost.
+  res.status(422).json({
+    error: {
+      code: outcome.reason ?? 'TELEMETRY_REJECTED',
+      message:
+        outcome.reason === 'UNKNOWN_DIRECTION'
+          ? `Direction "${req.body.direction}" is not configured on junction "${req.body.junction_id}".`
+          : (outcome.message ?? 'The event was not applied.'),
+    },
+    ...outcome,
+    requestId: req.id,
+  });
 }
 
 /**

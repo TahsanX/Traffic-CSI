@@ -10,6 +10,26 @@ apps/web    Next.js operator console with a Three.js junction view
 docs/       Architecture Decision Record (the reasoning behind eight open questions)
 ```
 
+## Live
+
+| | |
+|---|---|
+| Operator console | **https://traffic-csi.vercel.app** |
+| API | **https://csi-factory-interlock-api.onrender.com** |
+| Health | https://csi-factory-interlock-api.onrender.com/api/health |
+
+> **The API is on Render's free plan, so it sleeps after 15 minutes idle and
+> takes 30–60 seconds to wake.** The console shows a "Cannot reach the API"
+> screen with a Retry button until it does.
+>
+> Waking runs crash recovery, which is the behaviour described in *Crash
+> Recovery Protocol* below. If the junction happened to be mid-command when it
+> slept, it comes back **DEGRADED** behind a red FAIL-SAFE banner and needs a
+> **RECOVER** press — that is the protocol working, not a fault, but it is
+> worth knowing before you judge the first screen you see.
+>
+> Running it locally avoids both. See *Quick start*.
+
 ---
 
 ## Quick start
